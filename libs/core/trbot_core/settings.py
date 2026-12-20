@@ -8,7 +8,15 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql://trbot:trbot@localhost:5432/trbot"
+    # Ou uma URL completa em DATABASE_URL, ou as partes abaixo. As partes são
+    # preferíveis no Coolify: a senha pode ter qualquer caractere (@, :, /, #...)
+    # sem precisar de escape.
+    database_url: str = ""
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_user: str = "trbot"
+    postgres_password: str = "trbot"
+    postgres_db: str = "trbot"
     redis_url: str = "redis://localhost:6379/0"
     log_level: str = "INFO"
 
@@ -16,6 +24,20 @@ class Settings(BaseSettings):
     mt5_bridge_url: str = ""
     mt5_bridge_token: str = ""
     binance_base_url: str = "https://api.binance.com"
+
+    @property
+    def db_dsn(self) -> str:
+        if self.database_url:
+            return self.database_url
+        from psycopg.conninfo import make_conninfo
+
+        return make_conninfo(
+            host=self.postgres_host,
+            port=self.postgres_port,
+            user=self.postgres_user,
+            password=self.postgres_password,
+            dbname=self.postgres_db,
+        )
 
 
 @lru_cache

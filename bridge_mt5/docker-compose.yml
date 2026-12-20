@@ -1,6 +1,7 @@
 # Ponte MT5 como recurso separado no Coolify (mesmo projeto e ambiente).
 # Ative "Connect to Predefined Network" neste recurso e no principal para o
-# collector-market alcançar http://mt5-bridge:8765. Não publique portas.
+# collector-market alcançar http://mt5-bridge-<uuid>:8765 (nome completo do
+# container, como o Coolify mostra). Não publique portas.
 services:
   mt5-bridge:
     build: .

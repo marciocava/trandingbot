@@ -23,7 +23,7 @@ services:
 
   collector-market:
     environment:
-      DATABASE_URL: postgresql://trbot:${POSTGRES_PASSWORD:-trbot}@timescaledb:5432/trbot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trbot}
       MT5_BRIDGE_URL: http://mt5-bridge:8765
       MT5_BRIDGE_TOKEN: dev-token
     depends_on:

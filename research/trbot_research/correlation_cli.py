@@ -75,7 +75,7 @@ def main(argv=None) -> None:
 
     start = datetime.fromisoformat(args.start).replace(tzinfo=UTC)
     end = datetime.fromisoformat(args.end).replace(tzinfo=UTC) if args.end else datetime.now(UTC)
-    conn = db.connect(get_settings().database_url)
+    conn = db.connect(get_settings().db_dsn)
     closes = load_closes(conn, start, end, args.timeframe)
     result = run_study(closes, PAIRS, tuple(int(x) for x in args.minutes.split(",")))
 

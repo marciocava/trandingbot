@@ -36,7 +36,11 @@ services:
     restart: unless-stopped
     command: ["collector-market", "run"]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-trbot}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB:-trbot}
+      # Conexão por partes: a senha pode ter qualquer caractere.
+      POSTGRES_HOST: timescaledb
+      POSTGRES_USER: ${POSTGRES_USER:-trbot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-trbot}
       REDIS_URL: redis://redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       INSTRUMENTS_FILE: /app/config/instruments.yaml
