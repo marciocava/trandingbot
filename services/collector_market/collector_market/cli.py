@@ -109,7 +109,7 @@ def main(argv=None) -> None:
 
     settings = get_settings()
     setup_logging(settings.log_level)
-    conn = db.connect(settings.database_url)
+    conn = db.connect(settings.db_dsn)
     applied = db.apply_migrations(conn)
     if applied:
         log.info("migrações aplicadas", extra=log_fields(migrations=applied))
