@@ -1,0 +1,5 @@
+-e libs/core
+-e services/collector_market
+-e research
+pytest>=8
+ruff>=0.6

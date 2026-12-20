@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trbot-core"
+version = "0.1.0"
+description = "Modelos, banco, Redis e logging compartilhados pelos serviços do robô"
+requires-python = ">=3.11"
+dependencies = [
+  "psycopg[binary]>=3.1",
+  "redis>=5.0",
+  "pydantic-settings>=2.2",
+]
+
+[tool.setuptools.packages.find]
+include = ["trbot_core*"]
+
+[tool.setuptools.package-data]
+trbot_core = ["migrations/*.sql"]

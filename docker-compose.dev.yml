@@ -1,0 +1,30 @@
+# Desenvolvimento local, sem corretora:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# Sobe uma ponte MT5 falsa (candles sintéticos) e publica banco e Redis só em 127.0.0.1.
+services:
+  timescaledb:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trbot}
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  mt5-bridge:
+    image: python:3.12-slim
+    command: ["python", "/bridge/bridge.py"]
+    environment:
+      MT5_FAKE: "1"
+      BRIDGE_TOKEN: dev-token
+    volumes:
+      - ./bridge_mt5/app:/bridge:ro
+
+  collector-market:
+    environment:
+      DATABASE_URL: postgresql://trbot:${POSTGRES_PASSWORD:-trbot}@timescaledb:5432/trbot
+      MT5_BRIDGE_URL: http://mt5-bridge:8765
+      MT5_BRIDGE_TOKEN: dev-token
+    depends_on:
+      - mt5-bridge
