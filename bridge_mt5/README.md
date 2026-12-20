@@ -12,7 +12,7 @@ O container (ver `Dockerfile` e `entrypoint.sh`):
 
 1. sobe um X virtual (Xvfb);
 2. na primeira execução baixa e instala o terminal MT5 no volume `mt5-wine`;
-3. inicia `bridge.py` com o Python do Windows; o pacote `MetaTrader5` abre o terminal e faz login com `MT5_LOGIN`/`MT5_PASSWORD`/`MT5_SERVER`.
+3. inicia `bridge.py` com o Python do Windows (pacote oficial `python` do NuGet, descompactado em `C:\Python`, sem instalador); o pacote `MetaTrader5` abre o terminal e faz login com `MT5_LOGIN`/`MT5_PASSWORD`/`MT5_SERVER`.
 
 Se a corretora exigir o instalador próprio, aponte `MT5_SETUP_URL` para ele.
 Para ver a tela do terminal (login manual, aceitar termos), defina

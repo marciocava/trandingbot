@@ -29,4 +29,4 @@ if [[ ! -f "$MT5_DIR/terminal64.exe" ]]; then
 fi
 
 export MT5_PATH='C:\Program Files\MetaTrader 5\terminal64.exe'
-exec wine python 'Z:\home\mt5\bridge\bridge.py' 2>&1
+exec wine "$PYWIN" 'Z:\home\mt5\bridge\bridge.py' 2>&1
