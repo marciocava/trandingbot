@@ -1,7 +1,11 @@
 # Ponte MT5 como recurso separado no Coolify (mesmo projeto e ambiente).
-# Ative "Connect to Predefined Network" neste recurso e no principal para o
-# collector-market alcançar http://mt5-bridge-<uuid>:8765 (nome completo do
-# container, como o Coolify mostra). Não publique portas.
+#
+# Endereço estável: a ponte entra na rede "coolify" do servidor com o alias
+# fixo "trbot-mt5-bridge". O nome do container muda a cada deploy, o alias não.
+# No recurso principal use MT5_BRIDGE_URL=http://trbot-mt5-bridge:8765 e deixe
+# "Connect to Predefined Network" LIGADO lá (é o que põe o coletor na mesma
+# rede). Neste recurso deixe essa opção DESLIGADA: a rede já vem daqui.
+# Não publique portas.
 services:
   mt5-bridge:
     build: .
@@ -17,6 +21,17 @@ services:
     volumes:
       - mt5-wine:/home/mt5/.wine
     shm_size: "512m"
+    networks:
+      default:
+      coolify:
+        aliases:
+          - trbot-mt5-bridge
+
+networks:
+  coolify:
+    external: true
+    # rede de destino do servidor no Coolify (padrão "coolify")
+    name: ${COOLIFY_NETWORK:-coolify}
 
 volumes:
   mt5-wine:
