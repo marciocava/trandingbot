@@ -1,0 +1,21 @@
+# Ponte MT5 como recurso separado no Coolify (mesmo projeto e ambiente).
+# Ative "Connect to Predefined Network" neste recurso e no principal para o
+# collector-market alcançar http://mt5-bridge:8765. Não publique portas.
+services:
+  mt5-bridge:
+    build: .
+    restart: unless-stopped
+    environment:
+      MT5_LOGIN: ${MT5_LOGIN:-}
+      MT5_PASSWORD: ${MT5_PASSWORD:-}
+      MT5_SERVER: ${MT5_SERVER:-}
+      MT5_SERVER_UTC_OFFSET_HOURS: ${MT5_SERVER_UTC_OFFSET_HOURS:--3}
+      MT5_SETUP_URL: ${MT5_SETUP_URL:-}
+      BRIDGE_TOKEN: ${MT5_BRIDGE_TOKEN:-}
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+    volumes:
+      - mt5-wine:/home/mt5/.wine
+    shm_size: "512m"
+
+volumes:
+  mt5-wine:

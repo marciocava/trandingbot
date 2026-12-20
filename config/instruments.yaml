@@ -1,0 +1,15 @@
+# Ativos coletados pelo collector-market.
+# source: mt5 (via ponte), binance, yahoo
+# backfill_days: quanto histórico buscar na primeira vez (o plano pede 2 anos).
+# O Yahoo só tem ~30 dias de 1 min e 60 dias de 5 min; o coletor ajusta sozinho
+# e vai acumulando a partir daí.
+
+poll_seconds: 60
+
+instruments:
+  - {source: mt5, symbol: "WIN$", timeframes: [M1, M5, H1], backfill_days: 730}
+  - {source: mt5, symbol: "WDO$", timeframes: [M1, M5, H1], backfill_days: 730}
+  - {source: binance, symbol: BTCUSDT, timeframes: [M1, H1], backfill_days: 730}
+  - {source: yahoo, symbol: "NQ=F", timeframes: [M1, M5, H1], backfill_days: 730}
+  - {source: yahoo, symbol: "DX-Y.NYB", timeframes: [M1, M5, H1], backfill_days: 730}
+  - {source: yahoo, symbol: "^TNX", timeframes: [M5, H1], backfill_days: 730}

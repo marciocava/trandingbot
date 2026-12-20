@@ -1,0 +1,58 @@
+# Compose principal, implantado pelo Coolify (recurso Docker Compose apontando
+# para a branch main). Segredos vêm das variáveis de ambiente do Coolify.
+# Nenhuma porta é publicada: banco e Redis ficam só na rede interna.
+services:
+  timescaledb:
+    image: timescale/timescaledb:2.17.2-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-trbot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-trbot}
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  collector-market:
+    build:
+      context: .
+      dockerfile: services/collector_market/Dockerfile
+    restart: unless-stopped
+    command: ["collector-market", "run"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-trbot}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB:-trbot}
+      REDIS_URL: redis://redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      INSTRUMENTS_FILE: /app/config/instruments.yaml
+      MT5_BRIDGE_URL: ${MT5_BRIDGE_URL:-}
+      MT5_BRIDGE_TOKEN: ${MT5_BRIDGE_TOKEN:-}
+      BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Próximas fases: collector-news (Fase 2), strategy-engine e risk-manager
+  # (Fase 3/4), api + painel (Fase 4). A ponte MT5 é um recurso separado:
+  # bridge_mt5/docker-compose.yml.
+
+volumes:
+  timescale-data:
+  redis-data:

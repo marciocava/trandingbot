@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trbot-research"
+version = "0.1.0"
+description = "Estudos (correlação, depois backtest) sobre o histórico do TimescaleDB"
+requires-python = ">=3.11"
+dependencies = ["trbot-core", "pandas>=2.1", "numpy>=1.26", "tabulate>=0.9"]
+
+[project.scripts]
+correlation-study = "trbot_research.correlation_cli:main"
+
+[tool.setuptools.packages.find]
+include = ["trbot_research*"]

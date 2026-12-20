@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "collector-market"
+version = "0.1.0"
+description = "Coleta e grava candles de WIN/WDO (ponte MT5), BTC (Binance), NQ/DXY/juros (Yahoo)"
+requires-python = ">=3.11"
+dependencies = [
+  "trbot-core",
+  "httpx>=0.27",
+  "pyyaml>=6",
+  "yfinance>=0.2.40",
+  "pandas>=2.1",
+]
+
+[project.scripts]
+collector-market = "collector_market.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["collector_market*"]
