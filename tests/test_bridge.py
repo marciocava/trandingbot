@@ -19,7 +19,7 @@ class FakeMt5:
 
     def initialize(self, **kw):
         self.kw = kw
-        return True
+        return not self.fail_init
 
     def terminal_info(self):
         return SimpleNamespace(connected=True)
@@ -30,8 +30,13 @@ class FakeMt5:
     def symbol_select(self, symbol, enable):
         return symbol == "WIN$"
 
+    fail_init = False
+
     def last_error(self):
-        return (0, "ok")
+        return (-6, "Terminal: Authorization failed") if self.fail_init else (0, "ok")
+
+    def shutdown(self):
+        pass
 
     def copy_rates_range(self, symbol, tf, start, end):
         self.requested = (start, end)
@@ -92,3 +97,13 @@ def test_http_api(server):
     with pytest.raises(HTTPError) as e:
         _get(server + "/rates?symbol=WIN$&timeframe=M1&start=2026-01-01T00:00:00Z&end=2026-03-01T00:00:00Z", "tok")
     assert e.value.code == 400
+
+
+def test_init_failure_reports_code_and_hint():
+    mt5 = FakeMt5()
+    mt5.fail_init = True
+    c = bridge.Mt5Client(mt5, utc_offset_hours=-3, login="123", password="x", server="XP-DEMO")
+    h = c.health()
+    assert h["ok"] is False
+    assert "-6" in h["error"] and "XP-DEMO" in h["error"] and "senha" in h["error"]
+    assert mt5.kw["timeout"] == 180000
