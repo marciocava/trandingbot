@@ -76,10 +76,13 @@ O CI (GitHub Actions) roda lint, testes com TimescaleDB e o build da imagem.
    arquivo `docker-compose.yml`. Variáveis obrigatórias: `POSTGRES_PASSWORD`.
    Opcionais: `MT5_BRIDGE_URL`, `MT5_BRIDGE_TOKEN`, `BINANCE_BASE_URL`, `LOG_LEVEL`.
 2. **Ponte MT5:** outro recurso Docker Compose com `bridge_mt5/docker-compose.yml`
-   (diretório base `bridge_mt5`). Variáveis: `MT5_LOGIN`, `MT5_PASSWORD`,
-   `MT5_SERVER` da conta **demo**, `MT5_BRIDGE_TOKEN`. Ative "Connect to
-   Predefined Network" nos dois recursos e use
-   `MT5_BRIDGE_URL=http://mt5-bridge:8765` no principal. Detalhes em
+   (Base Directory `/bridge_mt5`, Compose Location `/docker-compose.yml`).
+   Variáveis: `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` da conta **demo**
+   (podem apontar para Shared Variables, ex. `{{environment.MT5_LOGIN}}`) e
+   o mesmo `MT5_BRIDGE_TOKEN` do principal. Ative "Connect to Predefined
+   Network" nos dois recursos e use no principal
+   `MT5_BRIDGE_URL=http://mt5-bridge-<uuid>:8765`, com o nome completo do
+   container que o Coolify mostra (o nome curto não resolve entre recursos). Detalhes em
    [bridge_mt5/README.md](bridge_mt5/README.md).
 3. Sem a ponte configurada, o coletor simplesmente pula WIN$/WDO$.
 
