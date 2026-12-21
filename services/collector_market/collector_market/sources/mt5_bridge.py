@@ -16,7 +16,7 @@ class Mt5BridgeSource:
 
     def __init__(self, base_url: str, token: str = "", client: httpx.Client | None = None):
         headers = {"X-Bridge-Token": token} if token else {}
-        self.client = client or httpx.Client(base_url=base_url, timeout=120, headers=headers)
+        self.client = client or httpx.Client(base_url=base_url, timeout=httpx.Timeout(120, connect=10), headers=headers)
 
     def max_lookback(self, timeframe: Timeframe) -> timedelta | None:
         return None  # limitado pelo histórico da corretora no terminal
