@@ -54,7 +54,8 @@ class MacroCollector:
         return store.upsert_events(self.conn, self.ibge.fetch(today - timedelta(days=60), today + timedelta(days=150)))
 
     def _sgs(self, first: bool) -> int:
-        return store.upsert_points(self.conn, self.bcb.sgs(last=400 if first else 30))
+        today = date.today()
+        return store.upsert_points(self.conn, self.bcb.sgs(today - timedelta(days=400 if first else 60), today))
 
     def _ptax(self, first: bool) -> int:
         today = date.today()
