@@ -5,7 +5,7 @@
 | `collector_market/` | 1 | pronto: histórico e sincronização de candles |
 | `collector_news/` | 2 | a fazer: RSS, calendário e LLM de sentimento |
 | `strategy_engine/` | 3 | a fazer: pilares, score e decisão |
-| `trader/` | 4 | ordens na conta demo: teste manual e registro dos negócios |
+| `trader/` | 4 | estratégias, backtest e robô automático na conta demo |
 | `risk_manager/` | 4 | a fazer: limites e kill switch |
 | `api/` | 4 | a fazer: API e painel |
 

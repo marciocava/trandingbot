@@ -67,8 +67,8 @@ services:
       redis:
         condition: service_healthy
 
-  # Ordens na conta demo. Por enquanto só grava os negócios do robô no banco e
-  # oferece os comandos "trader teste", "trader posicoes" e "trader fechar".
+  # Robô na conta demo. TRADER_AUTO: off (padrão), aprovadas (só estratégias que
+  # passaram no backtest) ou todas. TRADER_DAILY_LOSS: perda máxima do dia em R$.
   trader:
     build:
       context: .
@@ -82,11 +82,13 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       MT5_BRIDGE_URL: ${MT5_BRIDGE_URL:-}
       MT5_BRIDGE_TOKEN: ${MT5_BRIDGE_TOKEN:-}
+      TRADER_AUTO: ${TRADER_AUTO:-off}
+      TRADER_DAILY_LOSS: ${TRADER_DAILY_LOSS:-300}
     deploy:
       resources:
         limits:
           cpus: "0.5"
-          memory: 256m
+          memory: 512m
     depends_on:
       timescaledb:
         condition: service_healthy

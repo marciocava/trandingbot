@@ -1,0 +1,505 @@
+{
+  "uid": "trbot-placar",
+  "title": "Placar do robô (conta demo)",
+  "tags": [
+    "trbot"
+  ],
+  "timezone": "America/Sao_Paulo",
+  "editable": true,
+  "refresh": "1m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Resultado hoje",
+      "description": "Conta demo, operações fechadas, já com os custos que a corretora informa.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT coalesce(sum(result), 0) AS r FROM v_bot_trades WHERE exit_ts IS NOT NULL AND strategy <> 'teste' AND exit_ts >= (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Resultado total",
+      "description": "Sem as ordens de teste manuais.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT coalesce(sum(result), 0) AS r FROM v_bot_trades WHERE exit_ts IS NOT NULL AND strategy <> 'teste'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Operações fechadas",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS n FROM v_bot_trades WHERE exit_ts IS NOT NULL AND strategy <> 'teste'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Acerto",
+      "description": "Acerto alto não garante lucro: depende também do tamanho dos ganhos e das perdas.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT 100.0 * count(*) FILTER (WHERE result > 0) / nullif(count(*), 0) AS p FROM v_bot_trades WHERE exit_ts IS NOT NULL AND strategy <> 'teste'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Situação",
+      "description": "Muda com os comandos trader pausar e trader retomar. O modo automático fica em TRADER_AUTO, no Coolify.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT CASE WHEN EXISTS (SELECT 1 FROM bot_state WHERE key = 'pausado' AND value = 'sim') THEN 'Pausado' ELSE 'Liberado' END AS s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Demo: resultado acumulado por estratégia",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || left(symbol, 3) AS metric,\n  sum(result) OVER (PARTITION BY strategy, left(symbol, 3) ORDER BY exit_ts) AS value\nFROM v_bot_trades WHERE exit_ts IS NOT NULL AND strategy <> 'teste' AND $__timeFilter(exit_ts) ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 2,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "drawStyle": "line",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Demo: últimas ordens",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT o.ts AS \"Quando\", o.strategy AS \"Estratégia\", coalesce(o.symbol, o.root) AS \"Ativo\",\n  CASE o.side WHEN 'buy' THEN 'compra' ELSE 'venda' END AS \"Lado\", o.status AS \"Situação\",\n  t.entry_price AS \"Entrada\", t.exit_price AS \"Saída\",\n  CASE WHEN t.exit_ts IS NOT NULL THEN t.result END AS \"Resultado\", o.message AS \"Mensagem\"\nFROM bot_orders o LEFT JOIN v_bot_trades t ON t.position_id = o.position_id\nORDER BY o.ts DESC LIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resultado"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Backtest: cada estratégia no histórico (1 contrato)",
+      "description": "Aprovada: pelo menos 40 operações e fator de lucro (ganhos divididos por perdas) de 1,10 ou mais, tanto no período todo quanto no terço mais recente. Custos estimados já descontados.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  CASE WHEN approved THEN 'aprovada' WHEN trades < 40 THEN 'poucos dados' ELSE 'reprovada' END AS \"Situação\",\n  trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_result AS \"Terço recente\", profit_factor AS \"Fator de lucro\", max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests ORDER BY root, strategy"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resultado"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Terço recente"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pior queda"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Backtest: resultado acumulado (últimos 2 anos)",
+      "description": "Simulação. Resultado passado não garante resultado futuro.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years' ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyBRL",
+          "decimals": 2,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "drawStyle": "line",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "timeFrom": "2y"
+    }
+  ]
+}
