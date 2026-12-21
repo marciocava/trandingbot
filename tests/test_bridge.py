@@ -89,7 +89,8 @@ def _get(url, token=None):
 
 
 def test_http_api(server):
-    assert _get(server + "/health")[1]["ok"] is True
+    assert _get(server + "/health")[1] == {"ok": True, "connected": True}  # sem token: só o essencial
+    assert _get(server + "/health", "tok")[1]["server"] == "FAKE"
     with pytest.raises(HTTPError) as e:
         _get(server + "/rates?symbol=WIN$&timeframe=M1&start=2026-12-14T12:00:00Z&end=2026-12-14T13:00:00Z")
     assert e.value.code == 401
