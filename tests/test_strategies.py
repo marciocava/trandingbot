@@ -256,6 +256,7 @@ def test_engine_modes_pause_and_stale_data(seeded):
     engine.Engine(seeded, b, "off", 300).step(NOW)
     engine.Engine(seeded, b, "aprovadas", 300).step(NOW)  # nenhuma aprovada ainda
     engine.Engine(seeded, b, "todas", 300).step(NOW + timedelta(minutes=5))  # candle velho
+    engine.Engine(seeded, b, "rompimento:WDO, bitcoin:WIN", 300).step(NOW)  # nenhuma é rompimento no WIN
     engine.set_paused(seeded, True)
     engine.Engine(seeded, b, "todas", 300).step(NOW)
     assert b.open == []
@@ -263,6 +264,13 @@ def test_engine_modes_pause_and_stale_data(seeded):
     seeded.execute("UPDATE bot_backtests SET approved = true")
     engine.Engine(seeded, b, "aprovadas", 300).step(NOW)
     assert len(b.open) == 1
+
+
+@pytest.mark.integration
+def test_engine_observes_only_the_listed_strategy(seeded):
+    b = FakeBridge()
+    engine.Engine(seeded, b, "rompimento:WIN", 300).step(NOW)  # não aprovada, mas pedida
+    assert [p["symbol"] for p in b.open] == ["WING27"]
 
 
 @pytest.mark.integration
@@ -279,7 +287,7 @@ def test_engine_daily_loss_and_end_of_day(seeded):
 
 
 def test_engine_rejects_bad_settings():
-    for mode, limit in (("ligado", 300), ("todas", 0)):
+    for mode, limit in (("ligado", 300), ("todas", 0), ("bitcoin", 300), ("bitcoin:PETR4", 300), ("", 300)):
         with pytest.raises(ValueError):
             engine.Engine(None, None, mode, limit)
 

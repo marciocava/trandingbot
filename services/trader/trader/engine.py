@@ -1,7 +1,8 @@
 """Robô automático na conta demo: a cada candle M5 fechado de WIN e WDO, avalia as
 estratégias e envia no máximo uma ordem por estratégia, ativo e dia.
 
-Modos (TRADER_AUTO): off (padrão), aprovadas (só as que passaram no backtest), todas."""
+Modos (TRADER_AUTO): off (padrão), aprovadas (só as que passaram no backtest), todas,
+ou uma lista de estratégia:ativo para observar na demo, ex. "mercados_fora_1h:WDO"."""
 
 import logging
 from datetime import UTC, datetime, timedelta
@@ -31,10 +32,20 @@ def set_paused(conn, paused: bool) -> None:
     conn.commit()
 
 
+def parse_mode(mode: str) -> set[tuple[str, str]] | None:
+    """None para os modos fixos; senão, os pares (estratégia, ativo) da lista."""
+    if mode in MODES:
+        return None
+    pairs = {tuple(part.strip().split(":")) for part in mode.split(",")}
+    for pair in pairs:
+        if len(pair) != 2 or pair[0] not in STRATEGIES or pair[1] not in SPECS:
+            raise ValueError(f"TRADER_AUTO inválido: {mode!r}; use {', '.join(MODES)} ou estratégia:ativo")
+    return pairs
+
+
 class Engine:
     def __init__(self, conn, bridge: BridgeClient, mode: str, daily_loss_limit: float):
-        if mode not in MODES:
-            raise ValueError(f"TRADER_AUTO inválido: {mode!r}; use {', '.join(MODES)}")
+        self.only = parse_mode(mode)
         if daily_loss_limit <= 0:
             raise ValueError("TRADER_DAILY_LOSS precisa ser maior que zero")
         self.conn, self.bridge, self.mode, self.limit = conn, bridge, mode, daily_loss_limit
@@ -74,11 +85,13 @@ class Engine:
         """Estratégias liberadas, com a variação que o backtest escolheu."""
         rows = self.conn.execute(
             "SELECT strategy, params FROM bot_backtests WHERE root = %s AND grid_version = %s AND (approved OR %s)",
-            (root, GRID_VERSION, self.mode == "todas"),
+            (root, GRID_VERSION, self.mode != "aprovadas"),
         ).fetchall()
         self.conn.commit()
         found = dict(rows)
-        return {s: Params(**found[s]) for s in STRATEGIES if s in found}
+        return {
+            s: Params(**found[s]) for s in STRATEGIES if s in found and (self.only is None or (s, root) in self.only)
+        }
 
     def _check_root(self, root: str, now: datetime, local: datetime, positions: list[dict]) -> None:
         last = self.conn.execute(
