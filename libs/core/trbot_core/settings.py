@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     instruments_file: str = "config/instruments.yaml"
+    calendar_file: str = "config/calendar.yaml"
     mt5_bridge_url: str = ""
     mt5_bridge_token: str = ""
     binance_base_url: str = "https://api.binance.com"

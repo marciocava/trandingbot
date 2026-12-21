@@ -3,6 +3,7 @@
 collector-market migrate
 collector-market backfill [--source binance] [--symbol BTCUSDT] [--timeframe M1] [--start 2025-01-01] [--end ...]
 collector-market run          # migra, completa o histórico e segue sincronizando a cada poll_seconds
+collector-market macro [--once]  # agenda econômica, Selic, PTAX, IPCA x Focus (painel de decisão)
 """
 
 import argparse
@@ -93,10 +94,34 @@ def sync_all(conn, sources, pairs, *, start=None, end=None, bus: Bus | None = No
             log.exception("falha ao sincronizar", extra=fields)
 
 
+def _stop_flag():
+    state = {"stop": False}
+
+    def _stop(*_):
+        state["stop"] = True
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    return lambda: state["stop"]
+
+
+def run_macro(conn, settings, *, once: bool = False) -> None:
+    from .macro.runner import MacroCollector, loop, run_due
+
+    collector = MacroCollector(conn, settings.calendar_file)
+    if once:
+        run_due(collector.jobs(), conn)
+        return
+    loop(collector, _stop_flag())
+    log.info("coletor macro encerrado")
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="collector-market")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("migrate")
+    macro = sub.add_parser("macro")
+    macro.add_argument("--once", action="store_true", help="coleta tudo uma vez e sai")
     for name in ("backfill", "run"):
         p = sub.add_parser(name)
         p.add_argument("--source")
@@ -114,6 +139,9 @@ def main(argv=None) -> None:
     if applied:
         log.info("migrações aplicadas", extra=log_fields(migrations=applied))
     if args.cmd == "migrate":
+        return
+    if args.cmd == "macro":
+        run_macro(conn, settings, once=args.once)
         return
 
     cfg = load_config(settings.instruments_file)

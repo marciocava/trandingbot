@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: trbot
+    folder: Robô WIN/WDO
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 60
+    options:
+      path: /var/lib/grafana/dashboards

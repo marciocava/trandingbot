@@ -67,10 +67,73 @@ services:
       redis:
         condition: service_healthy
 
+  # Agenda econômica, Selic, PTAX e IPCA x Focus para o painel. Mesma imagem do
+  # collector-market, outro comando.
+  collector-macro:
+    build:
+      context: .
+      dockerfile: services/collector_market/Dockerfile
+    restart: unless-stopped
+    command: ["collector-market", "macro"]
+    environment:
+      POSTGRES_HOST: timescaledb
+      POSTGRES_USER: ${POSTGRES_USER:-trbot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-trbot}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CALENDAR_FILE: /app/config/calendar.yaml
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+
+  # Painel de decisão. O Coolify gera o endereço (SERVICE_URL_GRAFANA_3000) e a
+  # senha do usuário admin (SERVICE_PASSWORD_GRAFANA, em Environment Variables).
+  grafana:
+    build:
+      context: .
+      dockerfile: grafana/Dockerfile
+    restart: unless-stopped
+    environment:
+      - SERVICE_URL_GRAFANA_3000
+      - GF_SERVER_ROOT_URL=${SERVICE_URL_GRAFANA:-http://localhost:3000}
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${SERVICE_PASSWORD_GRAFANA:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/painel-decisao.json
+      - GF_DATE_FORMATS_DEFAULT_TIMEZONE=America/Sao_Paulo
+      - TRBOT_DB_HOST=timescaledb
+      - TRBOT_DB_USER=${POSTGRES_USER:-trbot}
+      - TRBOT_DB_PASSWORD=${POSTGRES_PASSWORD}
+      - TRBOT_DB_NAME=${POSTGRES_DB:-trbot}
+    volumes:
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384m
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+
   # Próximas fases: collector-news (Fase 2), strategy-engine e risk-manager
-  # (Fase 3/4), api + painel (Fase 4). A ponte MT5 é um recurso separado:
+  # (Fase 3/4), api (Fase 4). A ponte MT5 é um recurso separado:
   # bridge_mt5/docker-compose.yml.
 
 volumes:
   timescale-data:
   redis-data:
+  grafana-data:

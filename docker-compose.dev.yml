@@ -1,6 +1,7 @@
 # Desenvolvimento local, sem corretora:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
-# Sobe uma ponte MT5 falsa (candles sintéticos) e publica banco e Redis só em 127.0.0.1.
+# Sobe uma ponte MT5 falsa (candles sintéticos) e publica banco, Redis e Grafana
+# (http://127.0.0.1:3000, admin/admin) só em 127.0.0.1.
 services:
   timescaledb:
     environment:
@@ -28,3 +29,13 @@ services:
       MT5_BRIDGE_TOKEN: dev-token
     depends_on:
       - mt5-bridge
+
+  collector-macro:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trbot}
+
+  grafana:
+    environment:
+      - TRBOT_DB_PASSWORD=${POSTGRES_PASSWORD:-trbot}
+    ports:
+      - "127.0.0.1:3000:3000"

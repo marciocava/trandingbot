@@ -13,3 +13,23 @@ instruments:
   - {source: yahoo, symbol: "NQ=F", timeframes: [M1, M5, H1], backfill_days: 730}
   - {source: yahoo, symbol: "DX-Y.NYB", timeframes: [M1, M5, H1], backfill_days: 730}
   - {source: yahoo, symbol: "^TNX", timeframes: [M5, H1], backfill_days: 730}
+
+  # --- Painel de decisão (termômetros do pregão) ---
+  # Curva de juros (DI futuro, via ponte MT5). Contratos com vencimento fixo:
+  # F = janeiro. Troque o ano quando o contrato ficar curto demais (ex. todo dezembro).
+  - {source: mt5, symbol: "DI1F28", timeframes: [M1, M5, H1], backfill_days: 120}
+  - {source: mt5, symbol: "DI1F31", timeframes: [M1, M5, H1], backfill_days: 120}
+  # Pesos-pesados do Ibovespa (puxam o WIN)
+  - {source: mt5, symbol: "PETR4", timeframes: [M1, M5, H1], backfill_days: 120}
+  - {source: mt5, symbol: "VALE3", timeframes: [M1, M5, H1], backfill_days: 120}
+  - {source: mt5, symbol: "ITUB4", timeframes: [M1, M5, H1], backfill_days: 120}
+  - {source: mt5, symbol: "BBDC4", timeframes: [M1, M5, H1], backfill_days: 120}
+  - {source: mt5, symbol: "BBAS3", timeframes: [M1, M5, H1], backfill_days: 120}
+  # EUA: futuro do S&P 500 (o da Nasdaq, NQ=F, já está acima)
+  - {source: yahoo, symbol: "ES=F", timeframes: [M1, M5, H1], backfill_days: 730}
+  # Commodities: petróleo WTI e Brent, minério de ferro 62% (CME/SGX)
+  - {source: yahoo, symbol: "CL=F", timeframes: [M5, H1], backfill_days: 730}
+  - {source: yahoo, symbol: "BZ=F", timeframes: [M5, H1], backfill_days: 730}
+  - {source: yahoo, symbol: "TIO=F", timeframes: [H1], backfill_days: 730}
+  # Dólar à vista contra o real (referência para o WDO)
+  - {source: yahoo, symbol: "USDBRL=X", timeframes: [M5, H1], backfill_days: 730}
