@@ -8,4 +8,4 @@ providers:
     allowUiUpdates: true
     updateIntervalSeconds: 60
     options:
-      path: /var/lib/grafana/dashboards
+      path: /etc/grafana/dashboards

@@ -65,3 +65,10 @@ def test_scoreboard_queries_run(pg_conn):
         results[p["title"]] = pg_conn.execute(sql).fetchall()
     assert results["Resultado hoje"] == [(18.0,)]
     assert results["Demo: resultado acumulado por estratégia"][0][1:] == ("bitcoin WIN", 18.0)
+
+
+def test_dashboards_live_outside_the_data_volume():
+    """O volume grafana-data cobre /var/lib/grafana: um painel ali só chega na 1ª instalação."""
+    for f in ("grafana/Dockerfile", "grafana/provisioning/dashboards/trbot.yaml", "docker-compose.yml"):
+        text = (ROOT / f).read_text(encoding="utf-8")
+        assert "/etc/grafana/dashboards" in text and "/var/lib/grafana/dashboards" not in text, f

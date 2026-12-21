@@ -3,4 +3,5 @@
 FROM grafana/grafana:13.3.1
 
 COPY grafana/provisioning /etc/grafana/provisioning
-COPY grafana/dashboards /var/lib/grafana/dashboards
+# Fora de /var/lib/grafana: o volume de dados esconderia os painéis novos.
+COPY grafana/dashboards /etc/grafana/dashboards
