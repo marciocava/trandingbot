@@ -68,7 +68,7 @@ services:
         condition: service_healthy
 
   # Robô na conta demo. TRADER_AUTO: off (padrão), aprovadas (só estratégias que
-  # passaram no backtest) ou todas. TRADER_DAILY_LOSS: perda máxima do dia em R$.
+  # passaram no backtest), todas, ou uma lista para observar, ex. mercados_fora_1h:WDO. TRADER_DAILY_LOSS: perda máxima do dia em R$.
   trader:
     build:
       context: .
