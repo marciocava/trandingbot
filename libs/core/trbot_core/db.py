@@ -11,6 +11,8 @@ from .models import Candle, Timeframe
 
 log = logging.getLogger(__name__)
 
+MIGRATION_LOCK = 7261221
+
 UPSERT_SQL = """
 INSERT INTO candles (ts, source, symbol, timeframe, open, high, low, close, volume, tick_volume)
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
@@ -26,6 +28,18 @@ def connect(url: str) -> psycopg.Connection:
 
 def apply_migrations(conn: psycopg.Connection) -> list[str]:
     """Aplica, em ordem, os arquivos migrations/*.sql ainda não aplicados."""
+    # Vários serviços sobem juntos e chamam isto: um de cada vez.
+    conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK,))
+    conn.commit()
+    try:
+        return _apply_migrations(conn)
+    finally:
+        conn.rollback()
+        conn.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK,))
+        conn.commit()
+
+
+def _apply_migrations(conn: psycopg.Connection) -> list[str]:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS schema_migrations ("
         " name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"

@@ -8,7 +8,7 @@ target-version = "py311"
 select = ["E", "F", "I", "UP", "B", "N"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["trbot_core", "collector_market", "trbot_research"]
+known-first-party = ["trbot_core", "collector_market", "trader", "trbot_research"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
