@@ -1,0 +1,1512 @@
+{
+  "uid": "trbot-decisao",
+  "title": "Painel de decisão: WIN e WDO",
+  "tags": [
+    "trbot"
+  ],
+  "timezone": "America/Sao_Paulo",
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now/d",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "schemaVersion": 39,
+  "version": 1,
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "name": "Eventos de alto impacto",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "trbot-db"
+        },
+        "enable": true,
+        "iconColor": "red",
+        "target": {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT ts AS time, title || ' (' || country || ')' AS text, impact AS tags\nFROM econ_events WHERE $__timeFilter(ts) AND impact = 'High' AND country IN ('BRL', 'USD')"
+        }
+      },
+      {
+        "name": "Janelas do pregão",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "trbot-db"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "target": {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT (d::date + j.hm) AT TIME ZONE j.tz AS time, j.txt AS text, 'pregão' AS tags\nFROM generate_series(($__timeFrom()::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date,\n                     ($__timeTo()::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date,\n                     INTERVAL '1 day') AS d\nCROSS JOIN (VALUES (time '09:00', 'America/Sao_Paulo', 'Abertura WIN/WDO'),\n                   (time '10:00', 'America/Sao_Paulo', 'Abertura do à vista (B3)'),\n                   (time '09:30', 'America/New_York', 'Abertura de Nova York')) AS j(hm, tz, txt)\nWHERE extract(isodow FROM d) < 6"
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "tf",
+        "label": "Tempo gráfico",
+        "query": "1 min : M1,5 min : M5,1 hora : H1",
+        "options": [
+          {
+            "text": "1 min",
+            "value": "M1",
+            "selected": true
+          },
+          {
+            "text": "5 min",
+            "value": "M5",
+            "selected": false
+          },
+          {
+            "text": "1 hora",
+            "value": "H1",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "1 min",
+          "value": "M1"
+        },
+        "multi": false,
+        "includeAll": false,
+        "hide": 0
+      },
+      {
+        "type": "custom",
+        "name": "janela",
+        "label": "Janela da correlação",
+        "query": "15 : 15,30 : 30,60 : 60,120 : 120",
+        "options": [
+          {
+            "text": "15",
+            "value": "15",
+            "selected": false
+          },
+          {
+            "text": "30",
+            "value": "30",
+            "selected": true
+          },
+          {
+            "text": "60",
+            "value": "60",
+            "selected": false
+          },
+          {
+            "text": "120",
+            "value": "120",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "30",
+          "value": "30"
+        },
+        "multi": false,
+        "includeAll": false,
+        "hide": 0
+      },
+      {
+        "type": "custom",
+        "name": "pais",
+        "label": "Países na agenda",
+        "query": "Brasil : BRL,EUA : USD,China : CNY,Zona do euro : EUR,Reino Unido : GBP",
+        "options": [
+          {
+            "text": "Brasil",
+            "value": "BRL",
+            "selected": true
+          },
+          {
+            "text": "EUA",
+            "value": "USD",
+            "selected": true
+          },
+          {
+            "text": "China",
+            "value": "CNY",
+            "selected": false
+          },
+          {
+            "text": "Zona do euro",
+            "value": "EUR",
+            "selected": false
+          },
+          {
+            "text": "Reino Unido",
+            "value": "GBP",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": [
+            "Brasil",
+            "EUA"
+          ],
+          "value": [
+            "BRL",
+            "USD"
+          ]
+        },
+        "multi": true,
+        "includeAll": false,
+        "hide": 0
+      },
+      {
+        "type": "custom",
+        "name": "impacto",
+        "label": "Impacto",
+        "query": "Alto : High,Médio : Medium,Baixo : Low,Feriado : Holiday",
+        "options": [
+          {
+            "text": "Alto",
+            "value": "High",
+            "selected": true
+          },
+          {
+            "text": "Médio",
+            "value": "Medium",
+            "selected": true
+          },
+          {
+            "text": "Baixo",
+            "value": "Low",
+            "selected": false
+          },
+          {
+            "text": "Feriado",
+            "value": "Holiday",
+            "selected": true
+          }
+        ],
+        "current": {
+          "text": [
+            "Alto",
+            "Médio",
+            "Feriado"
+          ],
+          "value": [
+            "High",
+            "Medium",
+            "Holiday"
+          ]
+        },
+        "multi": true,
+        "includeAll": false,
+        "hide": 0
+      },
+      {
+        "type": "custom",
+        "name": "dias",
+        "label": "Agenda: próximos dias",
+        "query": "hoje e amanhã : 2,7 dias : 7,30 dias : 30",
+        "options": [
+          {
+            "text": "hoje e amanhã",
+            "value": "2",
+            "selected": false
+          },
+          {
+            "text": "7 dias",
+            "value": "7",
+            "selected": true
+          },
+          {
+            "text": "30 dias",
+            "value": "30",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "7 dias",
+          "value": "7"
+        },
+        "multi": false,
+        "includeAll": false,
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Agora",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Fase do pregão",
+      "description": "09h abertura dos futuros (ajustes), 10h à vista da B3, 9h30 de Nova York (10h30 ou 11h30 de Brasília).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT trbot_session_phase(now()) AS fase"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^fase$/",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Selic meta",
+      "description": "Banco Central (SGS 432).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 3,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT value AS selic FROM macro_series WHERE series = 'selic_meta' ORDER BY ts DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "PTAX",
+      "description": "Último boletim (venda), Banco Central. Boletins às 10h, 11h, 12h e 13h; o de fechamento é a média deles.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 1,
+        "w": 3,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT value AS ptax FROM macro_series WHERE series = 'ptax_venda' ORDER BY ts DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none"
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Próximos eventos de alto impacto",
+      "description": "Perto desses horários o book esvazia e o preço pode saltar.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT ts AS \"Quando\", country AS \"País\", title AS \"Evento\", forecast AS \"Consenso\"\nFROM econ_events WHERE ts >= now() - INTERVAL '30 minutes' AND impact = 'High'\n  AND country IN ('BRL', 'USD') ORDER BY ts LIMIT 3"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Placar do período (variação %)",
+      "description": "Variação desde o início do período escolhido no topo (padrão: hoje).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 18,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS ativo, 100 * (last(close, ts) / first(close, ts) - 1) AS variacao\nFROM candles WHERE timeframe = 'M5' AND symbol IN ('WIN$', 'WDO$', 'NQ=F', 'ES=F', 'DX-Y.NYB', 'BTCUSDT', 'PETR4', 'VALE3', 'ITUB4', 'CL=F', 'TIO=F') AND $__timeFilter(ts)\nGROUP BY symbol ORDER BY array_position(ARRAY['WIN$', 'WDO$', 'NQ=F', 'ES=F', 'DX-Y.NYB', 'BTCUSDT', 'PETR4', 'VALE3', 'ITUB4', 'CL=F', 'TIO=F'], symbol)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^variacao$/",
+          "values": true
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "DI futuro (pontos-base)",
+      "description": "DI subindo (vermelho) costuma pesar no WIN e ajudar o WDO.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 6,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS ativo, 100 * (last(close, ts) - first(close, ts)) AS pb\nFROM candles WHERE timeframe = 'M5' AND symbol IN ('DI1F28', 'DI1F31') AND $__timeFilter(ts)\nGROUP BY symbol ORDER BY symbol"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^pb$/",
+          "values": true
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Mapa de risco do dia (agenda econômica)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Agenda: Brasil e EUA",
+      "description": "Juros (Copom, FOMC), inflação (IPCA, IPCA-15, CPI, PCE), emprego (Payroll) e atividade (PIB). O que move o preço é a surpresa contra o consenso. EUA: Forex Factory. Brasil: IBGE e BC.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 14,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT ts AS \"Quando\", country AS \"País\", title AS \"Evento\", impact AS \"Impacto\",\n  forecast AS \"Consenso\", previous AS \"Anterior\"\nFROM econ_events\nWHERE ts >= (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')\n  AND ts < now() + INTERVAL '$dias days' AND country IN ($pais) AND impact IN ($impacto)\nORDER BY ts"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Impacto"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "High": {
+                        "color": "red",
+                        "text": "Alto",
+                        "index": 0
+                      },
+                      "Medium": {
+                        "color": "orange",
+                        "text": "Médio",
+                        "index": 1
+                      },
+                      "Low": {
+                        "color": "transparent",
+                        "text": "Baixo",
+                        "index": 2
+                      },
+                      "Holiday": {
+                        "color": "purple",
+                        "text": "Feriado",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "IPCA: divulgado x Focus",
+      "description": "Surpresa em pontos percentuais. Positiva (inflação acima do esperado) costuma subir o DI e derrubar a bolsa.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 11,
+        "w": 10,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT to_char(mes, 'MM/YYYY') AS \"Mês\", divulgado AS \"IPCA %\",\n  consenso_focus AS \"Focus %\", surpresa AS \"Surpresa\"\nFROM v_ipca_surpresa ORDER BY mes DESC LIMIT 12"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Surpresa"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.0001
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "WIN: termômetros (variação % no período)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "WIN x Nasdaq, S&P e Bitcoin",
+      "description": "Apetite a risco global. Dados do Yahoo chegam com atraso de alguns minutos.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS metric,\n  100 * (close / first_value(close) OVER (PARTITION BY symbol ORDER BY ts) - 1) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('WIN$', 'NQ=F', 'ES=F', 'BTCUSDT') AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "WIN x pesos-pesados do Ibovespa",
+      "description": "Petrobras, Vale e grandes bancos puxam o índice.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS metric,\n  100 * (close / first_value(close) OVER (PARTITION BY symbol ORDER BY ts) - 1) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('WIN$', 'PETR4', 'VALE3', 'ITUB4', 'BBDC4', 'BBAS3') AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "WIN x curva de juros (DI)",
+      "description": "DI disparando (eixo da direita, pontos-base) é o principal inimigo do WIN.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS metric,\n  100 * (close / first_value(close) OVER (PARTITION BY symbol ORDER BY ts) - 1) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('WIN$') AND $__timeFilter(ts)\nORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END || ' (pb)' AS metric,\n  100 * (close - first_value(close) OVER (PARTITION BY symbol ORDER BY ts)) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('DI1F28', 'DI1F31') AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*\\(pb\\)$"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Commodities: petróleo e minério",
+      "description": "Petróleo (PETR4) e minério (VALE3) caindo forte lá fora dificultam alta do WIN. Sempre em M5.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS metric,\n  100 * (close / first_value(close) OVER (PARTITION BY symbol ORDER BY ts) - 1) AS value\nFROM candles\nWHERE timeframe = 'M5' AND symbol IN ('WIN$', 'CL=F', 'BZ=F', 'TIO=F') AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "WDO: termômetros",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "WDO x DXY, dólar à vista e Bitcoin (variação %)",
+      "description": "Aversão a risco lá fora (DXY subindo) costuma fortalecer o dólar contra o real.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS metric,\n  100 * (close / first_value(close) OVER (PARTITION BY symbol ORDER BY ts) - 1) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('WDO$', 'DX-Y.NYB', 'USDBRL=X', 'BTCUSDT') AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "WDO x PTAX (boletins do BC)",
+      "description": "Formação da PTAX nas janelas de 10h, 11h, 12h e 13h. Pesa mais no fim do mês (vencimento do WDO).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 41,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, 'WDO' AS metric, close AS value FROM candles\nWHERE timeframe = '$tf' AND symbol = 'WDO$' AND $__timeFilter(ts)\nUNION ALL\nSELECT ts, 'PTAX x 1000 (' || tag || ')', value * 1000 FROM macro_series\nWHERE series = 'ptax_venda' AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^PTAX.*"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 9
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "WDO x curva de juros (DI)",
+      "description": "DI subindo costuma vir com WDO subindo.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END AS metric,\n  100 * (close / first_value(close) OVER (PARTITION BY symbol ORDER BY ts) - 1) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('WDO$') AND $__timeFilter(ts)\nORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, CASE symbol WHEN 'WIN$' THEN 'WIN (mini índice)' WHEN 'WDO$' THEN 'WDO (mini dólar)' WHEN 'NQ=F' THEN 'Nasdaq futuro' WHEN 'ES=F' THEN 'S&P 500 futuro' WHEN 'BTCUSDT' THEN 'Bitcoin' WHEN 'DX-Y.NYB' THEN 'DXY (força do dólar)' WHEN 'USDBRL=X' THEN 'Dólar à vista (USD/BRL)' WHEN 'CL=F' THEN 'Petróleo WTI' WHEN 'BZ=F' THEN 'Petróleo Brent' WHEN 'TIO=F' THEN 'Minério de ferro' WHEN 'DI1F28' THEN 'DI jan/28' WHEN 'DI1F31' THEN 'DI jan/31' ELSE symbol END || ' (pb)' AS metric,\n  100 * (close - first_value(close) OVER (PARTITION BY symbol ORDER BY ts)) AS value\nFROM candles\nWHERE timeframe = '$tf' AND symbol IN ('DI1F28', 'DI1F31') AND $__timeFilter(ts)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*\\(pb\\)$"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "text",
+      "title": "Fluxo de ordens e grandes players (próxima etapa)",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [],
+      "options": {
+        "mode": "markdown",
+        "content": "**Ainda não entra no painel:**\n\n- *Corretoras agredindo no Times & Trades*: a ponte MT5 não recebe a corretora de cada negócio. Precisa de um feed de market data com identificação de corretora (ex. Profit/Nelogica ou Cedro).\n- *Saldo de estrangeiros*: a B3 publica com um dia de atraso; dá para coletar depois.\n- *Leilões de swap e linha do BC* e *balança comercial*: entram na agenda numa próxima etapa.\n\nUse o Times & Trades e o book no seu home broker para essa leitura por enquanto."
+      }
+    },
+    {
+      "id": 21,
+      "type": "row",
+      "title": "Correlação móvel dos retornos (−1 a +1)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "WIN: correlação com cada termômetro",
+      "description": "Janela de $janela candles do tempo gráfico escolhido. Perto de +1: andam juntos; perto de −1: andam ao contrário; perto de 0: sem relação agora.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WIN (mini índice) x Nasdaq futuro\"\nFROM trbot_rolling_corr('WIN$', 'NQ=F', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WIN (mini índice) x S&P 500 futuro\"\nFROM trbot_rolling_corr('WIN$', 'ES=F', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WIN (mini índice) x Bitcoin\"\nFROM trbot_rolling_corr('WIN$', 'BTCUSDT', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WIN (mini índice) x PETR4\"\nFROM trbot_rolling_corr('WIN$', 'PETR4', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WIN (mini índice) x VALE3\"\nFROM trbot_rolling_corr('WIN$', 'VALE3', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WIN (mini índice) x DI jan/28\"\nFROM trbot_rolling_corr('WIN$', 'DI1F28', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          },
+          "min": -1,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "WDO: correlação com cada termômetro",
+      "description": "Mesma leitura do painel ao lado, para o mini dólar.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 59,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WDO (mini dólar) x DXY (força do dólar)\"\nFROM trbot_rolling_corr('WDO$', 'DX-Y.NYB', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WDO (mini dólar) x Dólar à vista (USD/BRL)\"\nFROM trbot_rolling_corr('WDO$', 'USDBRL=X', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WDO (mini dólar) x Bitcoin\"\nFROM trbot_rolling_corr('WDO$', 'BTCUSDT', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WDO (mini dólar) x DI jan/28\"\nFROM trbot_rolling_corr('WDO$', 'DI1F28', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, corr AS \"WDO (mini dólar) x WIN (mini índice)\"\nFROM trbot_rolling_corr('WDO$', 'WIN$', '$tf', $__timeFrom()::timestamptz, $__timeTo()::timestamptz, $janela)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          },
+          "min": -1,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "row",
+      "title": "Bitcoin",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Bitcoin (USDT)",
+      "description": "Termômetro de risco que negocia 24h: ajuda a ler o humor antes da abertura.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 69,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, close AS \"BTC/USDT\" FROM candles\nWHERE source = 'binance' AND symbol = 'BTCUSDT' AND timeframe = '$tf'\n  AND $__timeFilter(ts) ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "lineWidth": 1,
+            "spanNulls": false,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

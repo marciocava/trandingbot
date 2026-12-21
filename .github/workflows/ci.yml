@@ -41,6 +41,8 @@ jobs:
         run: POSTGRES_PASSWORD=x docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
       - name: Build do collector-market
         run: docker build -f services/collector_market/Dockerfile -t collector-market .
+      - name: Build do Grafana (painel de decisão)
+        run: docker build -f grafana/Dockerfile -t trbot-grafana .
       - name: Sintaxe do entrypoint da ponte
         run: bash -n bridge_mt5/entrypoint.sh
       - name: Sintaxe do instalador Windows da ponte

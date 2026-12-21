@@ -1,0 +1,34 @@
+# Eventos de data fixa que entram na agenda do painel (tabela econ_events).
+# O resto da agenda vem sozinho: EUA pelo Forex Factory e Brasil pelo IBGE.
+# Atualize no fim de cada ano, quando o BC e o Fed divulgam as datas do ano seguinte.
+
+groups:
+  # Comunicado do Copom sai no 2º dia da reunião, após o fechamento (~18h30 de Brasília).
+  # Fonte: calendário do BC para 2027 (divulgado em jun/2026).
+  - key: copom
+    title: "Copom: decisão da Selic"
+    country: BRL
+    impact: High
+    timezone: America/Sao_Paulo
+    time: "18:30"
+    dates: [2027-01-27, 2027-03-17, 2027-04-28, 2027-06-16, 2027-08-04, 2027-09-22, 2027-10-27, 2027-12-08]
+
+  # Ata do Copom: terça-feira da semana seguinte, 8h. Datas ESTIMADAS por essa
+  # regra (o BC confirma no site); 03/11 por causa do feriado de Finados.
+  - key: copom_ata
+    title: "Ata do Copom"
+    country: BRL
+    impact: Medium
+    timezone: America/Sao_Paulo
+    time: "08:00"
+    dates: [2027-02-02, 2027-03-23, 2027-05-04, 2027-06-22, 2027-08-10, 2027-09-28, 2027-11-03, 2027-12-14]
+
+  # Comunicado do FOMC às 14h de Nova York no 2º dia; coletiva às 14h30.
+  # Fonte: federalreserve.gov (calendário 2027).
+  - key: fomc
+    title: "FOMC: decisão de juros do Fed"
+    country: USD
+    impact: High
+    timezone: America/New_York
+    time: "14:00"
+    dates: [2027-01-27, 2027-03-17, 2027-04-28, 2027-06-09, 2027-07-28, 2027-09-15, 2027-10-27, 2027-12-08]

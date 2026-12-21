@@ -45,6 +45,9 @@ def apply_migrations(conn: psycopg.Connection) -> list[str]:
             conn.execute(f.read_text())
             conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (f.name,))
         done.append(f.name)
+    # Com autocommit desligado, transaction() vira savepoint da transação aberta:
+    # sem este commit, um "collector-market migrate" isolado desfazia tudo ao sair.
+    conn.commit()
     return done
 
 

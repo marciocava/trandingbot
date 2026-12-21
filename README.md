@@ -15,7 +15,9 @@ docker-compose.dev.yml    # extra local: ponte MT5 falsa e portas em 127.0.0.1
 config/instruments.yaml   # ativos, tempos gráficos e quanto histórico buscar
 libs/core/                # trbot_core: modelos, banco, Redis, logging, calendário B3
 services/
-  collector_market/       # coleta e grava candles (Fase 1)
+  collector_market/       # coleta candles (run) e dados macro (macro)
+grafana/                  # painel de decisão: Dockerfile, provisioning e gerador do JSON
+config/calendar.yaml      # datas fixas da agenda (Copom, FOMC)
 bridge_mt5/               # ponte MT5 sob Wine, recurso separado no Coolify
 research/                 # estudo de correlação (Fase 1), backtest (Fase 3)
 tests/
@@ -28,6 +30,25 @@ tests/
 | WIN$, WDO$ | MT5 da corretora, via `bridge_mt5` | M1, M5, H1 | série contínua; histórico depende da corretora |
 | BTCUSDT | REST público da Binance | M1, H1 | 2 anos de backfill |
 | NQ=F, DX-Y.NYB, ^TNX | Yahoo (yfinance) | M1, M5, H1 | atrasado; Yahoo só guarda ~30 dias de M1 e 60 de M5, o coletor acumula a partir daí |
+| DI1F28, DI1F31 | MT5, via ponte | M1, M5, H1 | curva de juros; contratos com vencimento, trocar o ano em `instruments.yaml` todo dezembro |
+| PETR4, VALE3, ITUB4, BBDC4, BBAS3 | MT5, via ponte | M1, M5, H1 | pesos-pesados do Ibovespa |
+| ES=F, CL=F, BZ=F, TIO=F, USDBRL=X | Yahoo | M1 a H1 | S&P futuro, petróleo WTI e Brent, minério de ferro, dólar à vista |
+
+Dados macro (`collector-market macro`, serviço `collector-macro`), tabelas `econ_events`,
+`macro_series` e `macro_expectations`:
+
+| Dado | Fonte | Ritmo |
+|---|---|---|
+| Agenda EUA (CPI, PCE, Payroll, PIB...) com consenso e anterior | Forex Factory (feed JSON semanal) | 1 h |
+| Agenda Brasil (IPCA, IPCA-15, PIB, PNAD, PMS, PMC, PIM) | API de calendário do IBGE | 6 h |
+| Copom, ata do Copom, FOMC | `config/calendar.yaml` | 1 dia |
+| Selic meta, IPCA, IPCA-15 | SGS do Banco Central | 1 h |
+| PTAX de cada boletim (10h, 11h, 12h, 13h e fechamento) | Olinda/BCB | 10 min |
+| Mediana do Focus para o IPCA de cada mês | Olinda/BCB | 12 h |
+
+A view `v_ipca_surpresa` compara o IPCA divulgado com o último Focus antes da
+divulgação. O feed gratuito do Forex Factory não traz o número divulgado dos
+EUA; a surpresa americana fica para uma fonte paga.
 
 Tudo vai para a hypertable `candles` do TimescaleDB (horários em UTC, chave
 `source, symbol, timeframe, ts`, compressão depois de 30 dias). O coletor:
@@ -74,6 +95,7 @@ O CI (GitHub Actions) roda lint, testes com TimescaleDB e o build da imagem.
 1. **Compose principal:** recurso Docker Compose no projeto "My first project",
    ambiente production, repositório `marciocava/trandingbot`, branch `main`,
    arquivo `docker-compose.yml`. Variáveis obrigatórias: `POSTGRES_PASSWORD`.
+   Sobe também `collector-macro` e `grafana` (ver "Painel de decisão").
    Opcionais: `MT5_BRIDGE_URL`, `MT5_BRIDGE_TOKEN`, `BINANCE_BASE_URL`, `LOG_LEVEL`.
 2. **Ponte MT5:** roda numa VPS Windows (plano B, ver
    [bridge_mt5/windows/README.md](bridge_mt5/windows/README.md)); no principal,
@@ -91,6 +113,34 @@ O CI (GitHub Actions) roda lint, testes com TimescaleDB e o build da imagem.
 
 Antes de cadastrar a senha da corretora, coloque o painel do Coolify atrás de
 HTTPS e feche a porta 8000 no firewall (ver plano).
+
+## Painel de decisão (Grafana)
+
+O serviço `grafana` sobe com a fonte de dados e o painel já configurados
+(pasta "Robô WIN/WDO", painel "Painel de decisão: WIN e WDO", que também é a
+página inicial). Seções:
+
+- **Agora:** fase do pregão, Selic, PTAX, próximos eventos de alto impacto,
+  placar de variação do período e DI em pontos-base;
+- **Mapa de risco do dia:** agenda Brasil/EUA filtrável por país e impacto, e
+  IPCA x Focus;
+- **WIN** x Nasdaq/S&P/Bitcoin, x pesos-pesados, x DI, x commodities;
+- **WDO** x DXY/dólar à vista/Bitcoin, x boletins da PTAX, x DI;
+- **Correlação móvel** dos retornos de cada par (janela escolhida no topo);
+- **Bitcoin.**
+
+Os gráficos marcam os eventos de alto impacto e as janelas do pregão (9h
+futuros, 10h à vista, abertura de Nova York já ajustada ao horário de verão
+americano). Fluxo por corretora no Times & Trades ainda não entra: a ponte MT5
+não recebe essa informação.
+
+No Coolify, o endereço do painel é gerado pelo `SERVICE_URL_GRAFANA_3000` e a
+senha do usuário `admin` fica em Environment Variables como
+`SERVICE_PASSWORD_GRAFANA`. Localmente: http://127.0.0.1:3000 (admin/admin).
+
+Para mudar o painel, edite `grafana/build_dashboard.py` e rode
+`python grafana/build_dashboard.py` (um teste confere que o JSON está em dia).
+Mudanças feitas na tela do Grafana não são salvas no repositório.
 
 ## Estudo de correlação
 
