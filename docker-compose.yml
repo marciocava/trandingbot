@@ -11,6 +11,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-trbot}
     volumes:
       - timescale-data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1536m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -20,9 +25,13 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 384m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -47,6 +56,11 @@ services:
       MT5_BRIDGE_URL: ${MT5_BRIDGE_URL:-}
       MT5_BRIDGE_TOKEN: ${MT5_BRIDGE_TOKEN:-}
       BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 768m
     depends_on:
       timescaledb:
         condition: service_healthy

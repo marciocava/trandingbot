@@ -20,7 +20,15 @@ services:
       VNC_PASSWORD: ${VNC_PASSWORD:-}
     volumes:
       - mt5-wine:/home/mt5/.wine
-    shm_size: "512m"
+    shm_size: "256m"
+    # Teto de recursos: a VPS também roda o Coolify e o robô. Se o MT5 sob Wine
+    # passar disso, só este container sofre (é reiniciado), não a máquina toda.
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2g
+          pids: 512
     networks:
       default:
       coolify:

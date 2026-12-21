@@ -39,10 +39,59 @@ MAX_RANGE = timedelta(days=31)
 # Códigos de last_error() do pacote MetaTrader5 mais comuns no login
 ERROR_HINTS = {
     -6: "login ou senha recusados; confira MT5_LOGIN/MT5_PASSWORD e se MT5_SERVER é o servidor DEMO certo",
-    -10003: "terminal não encontrado no caminho MT5_PATH",
+    -10003: "o terminal abriu mas não respondeu (atualizando, travado num diálogo ou ainda carregando); "
+    "a ponte fecha e tenta de novo sozinha",
     -10004: "conexão do terminal com o servidor perdida",
     -10005: "tempo esgotado abrindo o terminal (MT5_INIT_TIMEOUT_MS); veja a tela via VNC",
 }
+
+
+def kill_wine_terminals() -> None:
+    """Fecha terminais MT5 que sobraram de tentativas anteriores (taskkill do Wine)."""
+    import subprocess
+
+    subprocess.run(["taskkill", "/F", "/IM", "terminal64.exe"], capture_output=True, timeout=30, check=False)
+    time.sleep(2)
+
+
+def launch_detached(cmd: list[str]) -> None:
+    import subprocess
+
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def write_startup_ini(path: str, login, password, server) -> None:
+    """Arquivo de inicialização do MT5 (/config): loga direto, sem diálogos.
+    Contém a senha: é apagado logo depois que o terminal conecta."""
+    lines = ["[Common]"]
+    if login:
+        lines += [f"Login={login}", f"Password={password or ''}", f"Server={server or ''}"]
+    lines += ["KeepPrivate=1", "NewsEnable=0", "[Experts]", "Enabled=1", "AllowDllImport=0", "AllowLiveTrading=0"]
+    with open(path, "w", encoding="utf-16") as f:
+        f.write("\r\n".join(lines) + "\r\n")
+
+
+def connection_loop(client, stop: threading.Event, min_wait: float = 5, max_wait: float = 300, check_every=30):
+    """Mantém o MT5 conectado, com espera crescente entre falhas (5 s até 5 min)."""
+    wait = min_wait
+    was_ok = False
+    while not stop.is_set():
+        if client.connect():
+            if not was_ok:
+                h = client.health()
+                log.info(
+                    "MT5 conectado: servidor=%s login=%s trade_mode=%s",
+                    h.get("server"),
+                    h.get("login"),
+                    h.get("trade_mode"),
+                )
+            was_ok, wait = True, min_wait
+            stop.wait(check_every)
+        else:
+            was_ok = False
+            log.warning("MT5 não conectado; nova tentativa em %.0f s: %s", wait, client.last_error)
+            stop.wait(wait)
+            wait = min(wait * 2, max_wait)
 
 
 class BridgeError(Exception):
@@ -63,42 +112,95 @@ class Mt5Client:
 
     O MT5 devolve `time` como segundos no relógio do *servidor da corretora*
     (para a B3, horário de Brasília) e espera o período pedido nesse mesmo relógio.
+
+    Só `connect()` chama `initialize()`, e só a thread de conexão chama `connect()`.
+    Cada `initialize()` que falha pode deixar um terminal64.exe aberto sob Wine;
+    por isso, antes de cada nova tentativa, os terminais que sobraram são fechados.
+    `/health` e `/rates` nunca abrem terminal.
     """
 
-    def __init__(self, mt5_module, utc_offset_hours: float, login=None, password=None, server=None, path=None):
+    def __init__(
+        self,
+        mt5_module,
+        utc_offset_hours: float,
+        login=None,
+        password=None,
+        server=None,
+        path=None,
+        kill_terminals=None,
+        launcher=None,
+    ):
         self.mt5 = mt5_module
         self.offset = timedelta(hours=utc_offset_hours)
         self.login, self.password, self.server, self.path = login, password, server, path
         self.lock = threading.Lock()
         self._ready = False
+        self.last_error: str | None = "ainda não conectou"
         self.init_timeout_ms = int(os.environ.get("MT5_INIT_TIMEOUT_MS", "180000"))
+        self.kill_terminals = kill_terminals or kill_wine_terminals
+        self.launcher = launcher
+        self.startup_wait = float(os.environ.get("MT5_STARTUP_WAIT_S", "30"))
+        self._ini: str | None = None
 
-    def ensure(self) -> None:
-        if self._ready and self.mt5.terminal_info() is not None:
-            return
-        # Sob Wine o terminal demora para abrir na primeira vez; o padrão é 60 s.
-        kwargs = {"timeout": self.init_timeout_ms}
-        if self.path:
-            kwargs["path"] = self.path
-        if self.login:
-            kwargs.update(login=int(self.login), password=self.password or "", server=self.server or "")
-        if not self.mt5.initialize(**kwargs):
-            code, msg = self.mt5.last_error()
-            hint = ERROR_HINTS.get(code, "")
+    def connect(self) -> bool:
+        """Uma tentativa de abrir o terminal e logar. Devolve True se conectado."""
+        with self.lock:
+            if self._ready and self.mt5.terminal_info() is not None:
+                return True
+            self._ready = False
             self.mt5.shutdown()
-            raise BridgeError(
-                503,
-                f"MT5 initialize falhou: código {code} ({msg}); servidor={self.server!r} login={self.login!r}"
-                + (f". Dica: {hint}" if hint else ""),
-            )
-        self._ready = True
+            self.kill_terminals()
+            self.launch_terminal()
+            # Sob Wine o terminal demora para abrir na primeira vez; o padrão é 60 s.
+            kwargs = {"timeout": self.init_timeout_ms}
+            if self.path:
+                kwargs["path"] = self.path
+            if self.login:
+                kwargs.update(login=int(self.login), password=self.password or "", server=self.server or "")
+            if not self.mt5.initialize(**kwargs):
+                code, msg = self.mt5.last_error()
+                hint = ERROR_HINTS.get(code, "")
+                self.mt5.shutdown()
+                self.kill_terminals()
+                self._remove_ini()
+                self.last_error = (
+                    f"MT5 initialize falhou: código {code} ({msg}); servidor={self.server!r} login={self.login!r}"
+                    + (f". Dica: {hint}" if hint else "")
+                )
+                return False
+            self._ready = True
+            self.last_error = None
+            self._remove_ini()
+            return True
+
+    def launch_terminal(self) -> None:
+        """Abre o terminal com um /config que já faz o login, e espera ele subir.
+        Sem isso, o initialize() abre o terminal sem login e pode ficar preso num
+        diálogo que ninguém vê."""
+        if not self.path or self.launcher is None:
+            return
+        ini = os.path.join(os.environ.get("TEMP", "C:\\windows\\temp"), "trbot-mt5-startup.ini")
+        write_startup_ini(ini, self.login, self.password, self.server)
+        self._ini = ini
+        self.launcher([self.path, f"/config:{ini}"])
+        time.sleep(self.startup_wait)
+
+    def _remove_ini(self) -> None:
+        if self._ini and os.path.exists(self._ini):
+            os.remove(self._ini)
+        self._ini = None
+
+    def _require_ready(self) -> None:
+        if not self._ready:
+            raise BridgeError(503, self.last_error or "MT5 não conectado")
 
     def health(self) -> dict:
-        with self.lock:
-            try:
-                self.ensure()
-            except BridgeError as e:
-                return {"ok": False, "error": str(e)}
+        if not self.lock.acquire(timeout=5):
+            return {"ok": False, "error": "ponte ocupada (conectando ao MT5)"}
+        try:
+            if not self._ready or self.mt5.terminal_info() is None:
+                self._ready = False
+                return {"ok": False, "error": self.last_error or "MT5 não conectado"}
             term = self.mt5.terminal_info()
             acc = self.mt5.account_info()
             return {
@@ -108,17 +210,23 @@ class Mt5Client:
                 "login": getattr(acc, "login", None),
                 "trade_mode": getattr(acc, "trade_mode", None),  # 0 = demo
             }
+        finally:
+            self.lock.release()
 
     def rates(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[dict]:
         tf = getattr(self.mt5, f"TIMEFRAME_{timeframe}")
-        with self.lock:
-            self.ensure()
+        if not self.lock.acquire(timeout=30):
+            raise BridgeError(503, "ponte ocupada (conectando ao MT5)")
+        try:
+            self._require_ready()
             if not self.mt5.symbol_select(symbol, True):
                 raise BridgeError(404, f"símbolo não encontrado: {symbol}")
             # período em relógio do servidor, passado como datetime "UTC" ingênuo
             s = (start + self.offset).replace(tzinfo=UTC)
             e = (end + self.offset).replace(tzinfo=UTC)
             data = self.mt5.copy_rates_range(symbol, tf, s, e)
+        finally:
+            self.lock.release()
         if data is None:
             raise BridgeError(502, f"copy_rates_range falhou: {self.mt5.last_error()}")
         shift = int(self.offset.total_seconds())
@@ -227,6 +335,7 @@ def build_client():
         password=os.environ.get("MT5_PASSWORD") or None,
         server=os.environ.get("MT5_SERVER") or None,
         path=os.environ.get("MT5_PATH") or None,
+        launcher=launch_detached,
     )
 
 
@@ -235,20 +344,9 @@ def main() -> None:
     host = os.environ.get("BRIDGE_HOST", "0.0.0.0")
     port = int(os.environ.get("BRIDGE_PORT", "8765"))
     client = build_client()
-    # O terminal pode demorar a abrir sob Wine; tenta conectar até dar certo.
-    for attempt in range(1, 61):
-        h = client.health()
-        if h.get("ok"):
-            log.info(
-                "MT5 conectado: servidor=%s login=%s trade_mode=%s",
-                h.get("server"),
-                h.get("login"),
-                h.get("trade_mode"),
-            )
-            break
-        log.warning("MT5 ainda não pronto (tentativa %d): %s", attempt, h.get("error") or h)
-        time.sleep(5)
-    # HTTPServer de uma thread só: o pacote MetaTrader5 não é thread-safe.
+    if isinstance(client, Mt5Client):
+        threading.Thread(target=connection_loop, args=(client, threading.Event()), daemon=True).start()
+    # HTTPServer de uma thread só; o acesso ao MT5 é serializado por client.lock.
     server = HTTPServer((host, port), make_handler(client, os.environ.get("BRIDGE_TOKEN") or None))
     log.info("ponte MT5 ouvindo em %s:%s", host, port)
     server.serve_forever()

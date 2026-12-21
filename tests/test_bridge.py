@@ -57,7 +57,10 @@ class FakeMt5:
 
 def test_mt5_client_converts_server_time_to_utc():
     mt5 = FakeMt5()
-    c = bridge.Mt5Client(mt5, utc_offset_hours=-3, login="123", password="x", server="Demo")
+    c = bridge.Mt5Client(
+        mt5, utc_offset_hours=-3, login="123", password="x", server="Demo", kill_terminals=lambda: None
+    )
+    assert c.connect()
     start = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
     rates = c.rates("WIN$", "M1", start, start + timedelta(hours=1))
     # pedido convertido para o relógio do servidor
@@ -99,11 +102,80 @@ def test_http_api(server):
     assert e.value.code == 400
 
 
-def test_init_failure_reports_code_and_hint():
+def test_init_failure_reports_code_and_hint_and_cleans_up():
     mt5 = FakeMt5()
     mt5.fail_init = True
-    c = bridge.Mt5Client(mt5, utc_offset_hours=-3, login="123", password="x", server="XP-DEMO")
+    kills = []
+    c = bridge.Mt5Client(
+        mt5, utc_offset_hours=-3, login="123", password="x", server="XP-DEMO", kill_terminals=lambda: kills.append(1)
+    )
+    inits = []
+    orig = mt5.initialize
+    mt5.initialize = lambda **kw: inits.append(1) or orig(**kw)
+    assert c.connect() is False
+    assert len(kills) == 2  # antes e depois da tentativa
     h = c.health()
     assert h["ok"] is False
     assert "-6" in h["error"] and "XP-DEMO" in h["error"] and "senha" in h["error"]
     assert mt5.kw["timeout"] == 180000
+    # health e rates não abrem terminal
+    c.health()
+    with pytest.raises(bridge.BridgeError) as e:
+        c.rates("WIN$", "M1", datetime(2026, 12, 14, tzinfo=UTC), datetime(2026, 12, 15, tzinfo=UTC))
+    assert e.value.status == 503
+    assert len(inits) == 1
+
+
+def test_connection_loop_backs_off_exponentially():
+    class Flaky:
+        last_error = "x"
+
+        def __init__(self):
+            self.calls = 0
+
+        def connect(self):
+            self.calls += 1
+            return False
+
+    waits = []
+
+    class Stop:
+        def is_set(self):
+            return len(waits) >= 8
+
+        def wait(self, t):
+            waits.append(t)
+
+    bridge.connection_loop(Flaky(), Stop(), min_wait=5, max_wait=300)
+    assert waits == [5, 10, 20, 40, 80, 160, 300, 300]
+
+
+def test_launch_terminal_with_login_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    launched = []
+    mt5 = FakeMt5()
+    c = bridge.Mt5Client(
+        mt5,
+        -3,
+        login="50321006",
+        password="p@ss",
+        server="XPMT5-DEMO",
+        path="C:\\MT5\\terminal64.exe",
+        kill_terminals=lambda: None,
+        launcher=launched.append,
+    )
+    c.startup_wait = 0
+    seen = {}
+    orig = mt5.initialize
+
+    def init(**kw):
+        ini = launched[-1][1].removeprefix("/config:")
+        seen["ini"] = open(ini, encoding="utf-16").read()
+        return orig(**kw)
+
+    mt5.initialize = init
+    assert c.connect()
+    assert launched[0][0] == "C:\\MT5\\terminal64.exe"
+    assert "Login=50321006" in seen["ini"] and "Server=XPMT5-DEMO" in seen["ini"]
+    # o arquivo com a senha some depois do login
+    assert not list(tmp_path.iterdir())
