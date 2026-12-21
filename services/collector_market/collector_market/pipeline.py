@@ -54,11 +54,17 @@ def sync(
     if start >= end:
         return 0
 
+    fields = dict(source=source.name, symbol=symbol, timeframe=str(timeframe))
+    long_run = end - start > timedelta(days=2)
+    if long_run:
+        log.info("carregando histórico", extra=log_fields(**fields, start=start.isoformat(), end=end.isoformat()))
     total = 0
     for chunk in _batched((c for c in source.fetch(symbol, timeframe, start, end) if c.is_closed(now)), BATCH):
         total += db.upsert_candles(conn, chunk)
         if on_new:
             on_new(chunk)
+        if long_run:
+            log.info("progresso", extra=log_fields(**fields, ate=chunk[-1].ts.isoformat(), candles=total))
     log.info(
         "sincronizado",
         extra=log_fields(
