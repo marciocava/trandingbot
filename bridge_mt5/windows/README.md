@@ -39,7 +39,26 @@ O script pede a senha do MT5 na tela e então:
 - abre a porta 8765 no firewall **só para o IP do Coolify**;
 - inicia a ponte. Log em `C:\trbot\logs\bridge.log`.
 
-Para atualizar a ponte depois de uma mudança no código, rode o mesmo comando de novo.
+### Atualizar a ponte
+
+Depois de uma mudança no código, no PowerShell **como Administrador** (não pede senha nem token):
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+Invoke-WebRequest https://raw.githubusercontent.com/marciocava/trandingbot/main/bridge_mt5/windows/update.ps1 -OutFile $env:TEMP\update.ps1
+& $env:TEMP\update.ps1
+```
+
+O MetaTrader fecha e abre de novo em cerca de 1 minuto.
+
+### Ordens
+
+A ponte envia ordens **só em conta demo**: antes de cada envio ela lê `trade_mode` da
+conta logada e recusa se não for `0`. Limite de 1 contrato por ordem
+(`BRIDGE_MAX_VOLUME`), stop obrigatório e uma posição por ativo. Se a ordem for
+recusada por "Algo Trading desligado", clique no botão **Algo Trading** do
+MetaTrader; se for por "ordens via Python", desmarque essa opção em
+**Ferramentas > Opções > Expert Advisors**.
 
 ## 4. Logon automático
 

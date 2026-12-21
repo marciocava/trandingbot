@@ -41,7 +41,10 @@ def pg_conn():
 
     conn = db.connect(url)
     db.apply_migrations(conn)
-    conn.execute("TRUNCATE candles, econ_events, macro_series, macro_expectations")
+    conn.execute(
+        "TRUNCATE candles, econ_events, macro_series, macro_expectations,"
+        " bot_orders, bot_deals, bot_backtests, bot_backtest_trades, bot_state"
+    )
     conn.commit()
     yield conn
     conn.close()

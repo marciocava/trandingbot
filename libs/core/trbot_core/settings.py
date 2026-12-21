@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     calendar_file: str = "config/calendar.yaml"
     mt5_bridge_url: str = ""
     mt5_bridge_token: str = ""
+    # Robô automático na demo: off, aprovadas (no backtest) ou todas
+    trader_auto: str = "off"
+    trader_daily_loss: float = 300.0
     binance_base_url: str = "https://api.binance.com"
 
     @property

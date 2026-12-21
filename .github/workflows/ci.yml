@@ -41,13 +41,17 @@ jobs:
         run: POSTGRES_PASSWORD=x docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
       - name: Build do collector-market
         run: docker build -f services/collector_market/Dockerfile -t collector-market .
+      - name: Build do trader
+        run: docker build -f services/trader/Dockerfile -t trader .
       - name: Build do Grafana (painel de decisão)
         run: docker build -f grafana/Dockerfile -t trbot-grafana .
       - name: Sintaxe do entrypoint da ponte
         run: bash -n bridge_mt5/entrypoint.sh
-      - name: Sintaxe do instalador Windows da ponte
+      - name: Sintaxe dos scripts Windows da ponte
         shell: pwsh
         run: |
-          $t = $null; $e = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("bridge_mt5/windows/install.ps1", [ref]$t, [ref]$e) | Out-Null
-          if ($e) { $e | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          foreach ($f in "install.ps1", "update.ps1") {
+            $t = $null; $e = $null
+            [System.Management.Automation.Language.Parser]::ParseFile("bridge_mt5/windows/$f", [ref]$t, [ref]$e) | Out-Null
+            if ($e) { $e | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          }

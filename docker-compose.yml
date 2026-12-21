@@ -67,6 +67,32 @@ services:
       redis:
         condition: service_healthy
 
+  # Robô na conta demo. TRADER_AUTO: off (padrão), aprovadas (só estratégias que
+  # passaram no backtest) ou todas. TRADER_DAILY_LOSS: perda máxima do dia em R$.
+  trader:
+    build:
+      context: .
+      dockerfile: services/trader/Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: timescaledb
+      POSTGRES_USER: ${POSTGRES_USER:-trbot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-trbot}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MT5_BRIDGE_URL: ${MT5_BRIDGE_URL:-}
+      MT5_BRIDGE_TOKEN: ${MT5_BRIDGE_TOKEN:-}
+      TRADER_AUTO: ${TRADER_AUTO:-off}
+      TRADER_DAILY_LOSS: ${TRADER_DAILY_LOSS:-300}
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+
   # Agenda econômica, Selic, PTAX e IPCA x Focus para o painel. Mesma imagem do
   # collector-market, outro comando.
   collector-macro:
