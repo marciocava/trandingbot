@@ -9,7 +9,8 @@ import httpx
 from .models import Expectation, MacroPoint
 
 BRT = ZoneInfo("America/Sao_Paulo")
-SGS_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{id}/dados/ultimos/{n}"
+# Por intervalo de datas: o atalho /ultimos/N só aceita N entre 1 e 99.
+SGS_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{id}/dados"
 OLINDA = "https://olinda.bcb.gov.br/olinda/servico"
 
 # nome da série no banco -> código SGS
@@ -74,10 +75,13 @@ class BcbSource:
     def __init__(self, client: httpx.Client | None = None):
         self.client = client or httpx.Client(timeout=60, headers={"User-Agent": "trbot/0.1"})
 
-    def sgs(self, last: int = 30) -> list[MacroPoint]:
+    def sgs(self, start: date, end: date) -> list[MacroPoint]:
         out = []
+        params = {"formato": "json", "dataInicial": f"{start:%d/%m/%Y}", "dataFinal": f"{end:%d/%m/%Y}"}
         for name, code in SGS_SERIES.items():
-            resp = self.client.get(SGS_URL.format(id=code, n=last), params={"formato": "json"})
+            resp = self.client.get(SGS_URL.format(id=code), params=params)
+            if resp.status_code == 404:  # série sem dado no intervalo
+                continue
             resp.raise_for_status()
             out.extend(parse_sgs(name, resp.json()))
         return out

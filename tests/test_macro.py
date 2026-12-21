@@ -110,6 +110,19 @@ def test_bcb_ptax_request_uses_odata_params():
     assert "Indicador%20eq%20%27IPCA%27" in seen["url"] and "+" not in seen["url"]
 
 
+def test_sgs_request_uses_date_range():
+    seen = []
+
+    def handler(req):
+        seen.append(req.url)
+        return httpx.Response(200, json=[{"data": "01/11/2026", "valor": "0.36"}])
+
+    pts = bcb.BcbSource(httpx.Client(transport=httpx.MockTransport(handler))).sgs(date(2025, 11, 1), date(2026, 12, 21))
+    assert {p.series for p in pts} == {"selic_meta", "ipca_mensal", "ipca15_mensal"}
+    assert all("/ultimos/" not in u.path for u in seen)  # /ultimos/N recusa N > 99
+    assert seen[0].params["dataInicial"] == "01/11/2025" and seen[0].params["dataFinal"] == "21/12/2026"
+
+
 def test_ibge_parse_keeps_market_movers_only():
     items = [
         {
