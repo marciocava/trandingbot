@@ -123,25 +123,23 @@ def build() -> dict:
             0,
             22,
             24,
-            8,
+            11,
             'SELECT strategy AS "Estratégia", root AS "Ativo",\n'
-            "  CASE WHEN approved THEN 'aprovada'"
-            " WHEN trades < 40 THEN 'poucos dados' ELSE 'reprovada' END AS \"Situação\",\n"
-            "  trades"
-            ' AS "Operações",\n'
+            '  status AS "Situação", trades AS "Operações",\n'
             '  round(100.0 * wins / nullif(trades, 0)) AS "Acerto %", result AS "Resultado",\n'
-            '  recent_result AS "Terço recente", profit_factor AS "Fator de lucro", max_drawdown AS "Pior queda",\n'
+            '  recent_trades AS "Operações na prova", recent_result AS "Resultado na prova",\n'
+            '  max_drawdown AS "Pior queda",\n'
             '  first_day AS "De", last_day AS "Até"\n'
             "FROM bot_backtests ORDER BY root, strategy",
-            "Aprovada: pelo menos 40 operações e fator de lucro (ganhos divididos por perdas) de 1,10 ou mais, "
-            "tanto no período todo quanto no terço mais recente. Custos estimados já descontados.",
-            overrides=money("Resultado", "Terço recente", "Pior queda"),
+            "As variações são escolhidas só com dados até junho de 2026. A prova usa de julho de 2026 em diante, "
+            "que não participou da escolha. Só é aprovada quem vai bem nos dois. Custos estimados já descontados.",
+            overrides=money("Resultado", "Resultado na prova", "Pior queda"),
         ),
         panel(
             "timeseries",
             "Backtest: resultado acumulado (últimos 2 anos)",
             0,
-            30,
+            33,
             24,
             10,
             "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n"

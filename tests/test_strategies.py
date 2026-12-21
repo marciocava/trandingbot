@@ -1,11 +1,12 @@
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from trader import backtest, engine, orders
 from trader.bridge_client import OrderError
-from trader.market import BRT, M5, Bar, Market, Series, split_days
-from trader.strategies import Signal, evaluate
+from trader.market import BRT, H1, M5, Bar, Market, Series, split_days
+from trader.strategies import GRID, GRID_VERSION, SPECS, Params, Signal, evaluate
 
 OPEN = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)  # segunda, 9h em Brasília
 
@@ -22,26 +23,27 @@ def mk(day, ext=None, events=(), root="WIN"):
     return Market(root, [day], ext or {}, list(events))
 
 
+P = Params(stop=3, reward=1.5, threshold=1.5)
 FLAT = [130000.0] * 6
 
 
 def test_opening_breakout_only_on_the_crossing_bar():
     day = bars(FLAT + [130000, 130100, 130200])
     m = mk(day)
-    assert [evaluate("rompimento", m, day, i) for i in (6, 8)] == [None, None]
-    sig = evaluate("rompimento", m, day, 7)
-    assert sig == Signal("buy", 200, 300)  # faixa de 20 pontos sobe para o stop mínimo
+    assert [evaluate("rompimento", P, m, day, i) for i in (6, 8)] == [None, None]
+    sig = evaluate("rompimento", P, m, day, 7)
+    assert sig == Signal("buy", 200, 300)  # 3 x 20 pontos sobe para o stop mínimo
     down = bars(FLAT + [130000, 129900])
-    assert evaluate("rompimento", mk(down), down, 7).side == "sell"
+    assert evaluate("rompimento", P, mk(down), down, 7).side == "sell"
 
 
 def test_no_entry_near_event_or_late():
     day = bars(FLAT + [130000, 130100])
-    assert evaluate("rompimento", mk(day, events=[day[7].end + timedelta(minutes=10)]), day, 7) is None
+    assert evaluate("rompimento", P, mk(day, events=[day[7].end + timedelta(minutes=10)]), day, 7) is None
     late = bars(FLAT * 14 + [130000] * 7)
     late[-1] = Bar(late[-1].ts, 1, 1, 1, 1)
     assert late[-1].end.astimezone(BRT).time() > time(16, 30)
-    assert evaluate("rompimento", mk(late), late, len(late) - 1) is None
+    assert evaluate("rompimento", P, mk(late), late, len(late) - 1) is None
 
 
 def test_external_series_hides_what_was_not_published():
@@ -64,21 +66,51 @@ def test_signals_never_use_the_future():
             out.append(p)
         return out
 
-    start = OPEN - 150 * M5
-    ts = [start + k * M5 for k in range(250)]
-    found = 0
-    for _ in range(40):
+    ts = [OPEN + (k - 150) * M5 for k in range(250)]
+    hours = [OPEN + (k - 110) * H1 for k in range(120)]
+    found = set()
+
+    def seen(series, now):
+        k = sum(t + series.step + series.delay <= now for t in series.ts)
+        return Series(series.delay, series.ts[:k], series.close[:k], series.step)
+
+    for _ in range(12):
         day = bars(walk(90, 130000.0))
-        btc = walk(250, 90000.0)
-        for i in range(12, 85):
-            full = mk(day, {"BTCUSDT": Series(M5, ts, btc)})
-            cut = sum(t + 2 * M5 <= day[i].end for t in ts)
-            past = mk(day[: i + 1], {"BTCUSDT": Series(M5, ts[:cut], btc[:cut])})
-            for name in ("bitcoin", "rompimento"):
-                a = evaluate(name, full, day, i)
-                assert a == evaluate(name, past, day[: i + 1], i)
-                found += a is not None
-    assert found > 20
+        ext = {s: Series(M5, ts, walk(250, 100.0)) for s in ("BTCUSDT", "NQ=F", "ES=F")}
+        h1 = {s: Series(3 * M5, hours, walk(120, 100.0), H1) for s in ("NQ=F", "ES=F")}
+        full = mk(day, ext)
+        full.external_h1 = h1
+        for i in range(6, 90):
+            now = day[i].end
+            past = mk(day[: i + 1], {s: seen(v, now) for s, v in ext.items()})
+            past.external_h1 = {s: seen(v, now) for s, v in h1.items()}
+            for name, options in GRID.items():
+                for params in (options[0], options[-1]):
+                    a = evaluate(name, params, full, day, i)
+                    assert a == evaluate(name, params, past, day[: i + 1], i)
+                    if a:
+                        found.add(name)
+    assert found == set(GRID)
+
+
+def test_false_breakout_and_day_trend():
+    day = bars(FLAT + [130000, 130100, 130000])
+    assert evaluate("falso_rompimento", P, mk(day), day, 8).side == "sell"
+    day = bars([130000 + 20.0 * k for k in range(90)])
+    at = next(k for k, b in enumerate(day) if b.local == time(15, 55))
+    assert evaluate("tendencia_dia", P, mk(day), day, at).side == "buy"
+    assert evaluate("tendencia_dia", P, mk(day), day, at - 1) is None
+
+
+def test_breakout_trend_filter():
+    day = bars(FLAT + [130000, 130100])
+    p = Params(stop=3, reward=1, trend=True)
+    hours = [OPEN + (k - 100) * H1 for k in range(100)]
+    for last, expected in ((110.0, True), (90.0, False)):
+        s = Series(3 * M5, hours, [100.0 + k % 2 * 0.1 for k in range(99)] + [last], H1)
+        m = mk(day)
+        m.external_h1 = {"NQ=F": s, "ES=F": s}
+        assert (evaluate("rompimento", p, m, day, 7) is not None) == expected
 
 
 def test_catch_up_direction_per_contract():
@@ -87,8 +119,8 @@ def test_catch_up_direction_per_contract():
     day = bars([130000 + (k % 2) * 5 for k in range(20)])
     end = day[15].end
     s = Series(M5, [end - 2 * M5 - (99 - k) * M5 for k in range(100)], closes)
-    assert evaluate("bitcoin", mk(day, {"BTCUSDT": s}), day, 15).side == "buy"
-    assert evaluate("bitcoin", mk(day, {"BTCUSDT": s}, root="WDO"), day, 15).side == "sell"
+    assert evaluate("bitcoin", P, mk(day, {"BTCUSDT": s}), day, 15).side == "buy"
+    assert evaluate("bitcoin", P, mk(day, {"BTCUSDT": s}, root="WDO"), day, 15).side == "sell"
 
 
 def _bar(k, o, h, low, c):
@@ -117,16 +149,34 @@ def test_simulate_exits_and_costs():
     assert t.reason == "horario" and t.exit_ts.astimezone(BRT).time() == time(17, 45)
 
 
-def test_summary_and_approval():
-    def trades(rs):
-        return [backtest.Trade(OPEN, OPEN, "buy", 1, 1, "alvo", r) for r in rs]
+def _trades(ts, results):
+    return [backtest.Trade(ts, ts, "buy", 1, 1, "alvo", r) for r in results]
 
-    s = backtest.summarize(trades([10, -5, -5, 10]))
-    assert (s["result"], s["max_drawdown"], s["wins"], s["approved"]) == (10, 10, 2, False)  # poucas operações
-    assert backtest.summarize(trades([20, -10] * 30))["approved"]
-    # ganhou no passado, mas perde no terço recente
-    assert not backtest.summarize(trades([50, -10] * 20 + [10, -20] * 10))["approved"]
-    assert backtest.summarize([])["trades"] == 0
+
+def test_approval_needs_choice_and_holdout():
+    good, bad = [20, -10] * 20, [10, -20] * 20
+    before = _trades(datetime(2025, 5, 1, tzinfo=UTC), good) + _trades(datetime(2026, 3, 1, tzinfo=UTC), good)
+    won, lost = _trades(OPEN, good), _trades(OPEN, bad)
+
+    def status(trades, ok):
+        r = backtest.summarize(trades, ok)
+        assert r["approved"] == (r["status"] == "aprovada")
+        return r["status"]
+
+    assert status(before + won, True) == "aprovada"
+    assert status(before + lost, True) == "reprovada na prova"
+    assert status(before + won, False) == "reprovada no ajuste"
+    assert status(before + won[:10], True) == status(won, False) == status([], False) == "poucos dados"
+    s = backtest.summarize(_trades(OPEN, [10, -5, -5, 10]), True)
+    assert (s["result"], s["max_drawdown"], s["wins"], s["recent_trades"]) == (10, 10, 2, 4)
+
+
+def test_choice_never_sees_the_holdout(monkeypatch):
+    seen = []
+    monkeypatch.setattr(backtest, "run_strategy", lambda name, p, m: seen.extend(m.days) or [])
+    old, new = bars(FLAT, datetime(2026, 6, 30, 12, tzinfo=UTC)), bars(FLAT, datetime(2026, 7, 1, 12, tzinfo=UTC))
+    backtest.choose("rompimento", Market("WIN", [old, new], {}))
+    assert old in seen and new not in seen
 
 
 def test_split_days_uses_brasilia_date():
@@ -179,6 +229,12 @@ def seeded(pg_conn, monkeypatch):
         conn.commit()
 
     monkeypatch.setattr(orders.store, "record_order", record)
+    pg_conn.execute(
+        "INSERT INTO bot_backtests (strategy, root, trades, wins, result, recent_result, max_drawdown, approved,"
+        " params, grid_version) VALUES ('rompimento', 'WIN', 1, 1, 1, 1, 1, false, %s, %s)",
+        (Jsonb(P.to_dict()), GRID_VERSION),
+    )
+    pg_conn.commit()
     return pg_conn
 
 
@@ -204,9 +260,7 @@ def test_engine_modes_pause_and_stale_data(seeded):
     engine.Engine(seeded, b, "todas", 300).step(NOW)
     assert b.open == []
     engine.set_paused(seeded, False)
-    seeded.execute(
-        "INSERT INTO bot_backtests VALUES ('rompimento', 'WIN', now(), null, null, 50, 30, 1, 1, 2, 2, 1, true)"
-    )
+    seeded.execute("UPDATE bot_backtests SET approved = true")
     engine.Engine(seeded, b, "aprovadas", 300).step(NOW)
     assert len(b.open) == 1
 
@@ -249,6 +303,8 @@ def test_backtest_from_database(pg_conn):
     assert m.external["BTCUSDT"].close == [4, 9] and m.external["BTCUSDT"].ts == [OPEN, OPEN + M5]
     for _ in range(2):  # rodar de novo substitui
         rows = {(r["strategy"], r["root"]): r for r in backtest.run_all(pg_conn, now)}
+    assert len(rows) == len(GRID) * len(SPECS)
     r = rows["rompimento", "WIN"]
-    assert (r["trades"], r["wins"], r["result"]) == (2, 2, 115.0)  # hoje, pela metade, fica de fora
-    assert pg_conn.execute("SELECT count(*) FROM bot_backtest_trades").fetchone()[0] == 2
+    assert (r["trades"], r["wins"], r["status"]) == (2, 2, "poucos dados")  # hoje, pela metade, fica de fora
+    assert len(backtest.run_all(pg_conn, now, research=True)) == len(rows)
+    assert pg_conn.execute("SELECT count(*) FROM bot_backtest_trades WHERE strategy = 'rompimento'").fetchone()[0] == 2

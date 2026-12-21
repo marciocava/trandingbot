@@ -1,20 +1,34 @@
 """Backtest das estratégias nos candles M5 guardados no banco.
 
 Entra na abertura do candle seguinte ao sinal, uma operação por pregão e por
-estratégia. Se stop e alvo cabem no mesmo candle, conta o stop. Desconta custos."""
+estratégia. Se stop e alvo cabem no mesmo candle, conta o stop. Desconta custos.
+
+Como uma estratégia é aprovada:
+1. As variações de GRID são comparadas só com dados ANTES de HOLDOUT, em dois trechos.
+   Vale o pior dos dois, e pelo menos metade das variações precisa dar lucro: uma
+   única variação boa no meio de ruins costuma ser sorte.
+2. Só a escolhida é testada no período de prova (de HOLDOUT em diante), que não
+   participou da escolha. As datas são fixas para ninguém ajustar olhando a prova."""
 
 import logging
+import math
+import statistics
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from psycopg.types.json import Jsonb
+
 from . import market
 from .market import Bar, Market
-from .strategies import FLAT_AT, SPECS, STRATEGIES, Signal, evaluate
+from .strategies import FLAT_AT, GRID, GRID_VERSION, SPECS, Params, Signal, evaluate
 
 log = logging.getLogger(__name__)
 
-# Aprovação para operar no modo "aprovadas"
-MIN_TRADES, MIN_PROFIT_FACTOR = 40, 1.10
+VALIDATION = datetime(2026, 1, 1, tzinfo=market.BRT)
+HOLDOUT = datetime(2026, 7, 1, tzinfo=market.BRT)
+MIN_TRADES = 30  # em cada trecho
+MIN_PROFIT_FACTOR = 1.10
+MIN_T = 1.0  # na prova: ganho médio de pelo menos 1 erro-padrão acima de zero
 
 
 @dataclass(frozen=True)
@@ -55,11 +69,11 @@ def simulate(root: str, day: list[Bar], i: int, sig: Signal) -> Trade | None:
     return Trade(rest[0].ts, last.ts, sig.side, entry, exit_, reason, round(result, 2))
 
 
-def run_strategy(name: str, m: Market) -> list[Trade]:
+def run_strategy(name: str, params: Params, m: Market) -> list[Trade]:
     trades = []
     for day in m.days:
         for i in range(len(day)):
-            sig = evaluate(name, m, day, i)
+            sig = evaluate(name, params, m, day, i)
             if sig:
                 trade = simulate(m.root, day, i, sig)
                 if trade:
@@ -73,44 +87,100 @@ def _profit_factor(results: list[float]) -> float | None:
     return round(sum(r for r in results if r > 0) / losses, 3) if losses else None
 
 
-def summarize(trades: list[Trade]) -> dict:
+def _t_stat(results: list[float]) -> float:
+    if len(results) < 2:
+        return 0.0
+    sd = statistics.stdev(results)
+    return statistics.fmean(results) / sd * math.sqrt(len(results)) if sd > 0 else 0.0
+
+
+def _good(results: list[float]) -> bool:
+    pf = _profit_factor(results)
+    return len(results) >= MIN_TRADES and sum(results) > 0 and (pf is None or pf >= MIN_PROFIT_FACTOR)
+
+
+def split(trades: list[Trade]) -> tuple[list[float], list[float], list[float]]:
+    """Resultados em (ajuste, conferência, prova)."""
+    return (
+        [t.result for t in trades if t.entry_ts < VALIDATION],
+        [t.result for t in trades if VALIDATION <= t.entry_ts < HOLDOUT],
+        [t.result for t in trades if t.entry_ts >= HOLDOUT],
+    )
+
+
+def choose(name: str, m: Market) -> tuple[Params, bool]:
+    """Melhor variação sem olhar a prova, e se a família inteira se sustentou."""
+    before = Market(m.root, [d for d in m.days if d[0].ts < HOLDOUT], m.external, m.events, m.external_h1, m.memo)
+    ranked = []
+    for k, params in enumerate(GRID[name]):
+        fit, check, _ = split(run_strategy(name, params, before))
+        ranked.append((min(_t_stat(fit), _t_stat(check)), -k, params, _good(fit) and _good(check), sum(fit + check)))
+    best = max(ranked, key=lambda r: r[:2])
+    broad = 2 * sum(r[4] > 0 for r in ranked) >= len(ranked)
+    return best[2], best[3] and broad
+
+
+def summarize(trades: list[Trade], chosen_ok: bool) -> dict:
     results = [t.result for t in trades]
     equity = peak = drawdown = 0.0
     for r in results:
         equity += r
         peak = max(peak, equity)
         drawdown = max(drawdown, peak - equity)
-    recent = results[len(results) * 2 // 3 :]  # o terço mais recente precisa se sustentar sozinho
-    pf, pf_recent = _profit_factor(results), _profit_factor(recent)
-    approved = len(results) >= MIN_TRADES and all(p is not None and p >= MIN_PROFIT_FACTOR for p in (pf, pf_recent))
+    fit, check, proof = split(trades)
+    approved = chosen_ok and _good(proof) and _t_stat(proof) >= MIN_T
+    if approved:
+        status = "aprovada"
+    elif min(len(fit), len(check), len(proof)) < MIN_TRADES:
+        status = "poucos dados"
+    elif not chosen_ok:
+        status = "reprovada no ajuste"
+    else:
+        status = "reprovada na prova"
     return {
         "trades": len(results),
         "wins": sum(r > 0 for r in results),
         "result": round(sum(results), 2),
-        "recent_result": round(sum(recent), 2),
-        "profit_factor": pf,
-        "recent_profit_factor": pf_recent,
+        "recent_trades": len(proof),
+        "recent_result": round(sum(proof), 2),
+        "profit_factor": _profit_factor(results),
+        "recent_profit_factor": _profit_factor(proof),
         "max_drawdown": round(drawdown, 2),
         "approved": approved,
+        "status": status,
     }
 
 
-def run_all(conn, now: datetime | None = None, days: int = 730) -> list[dict]:
-    """Roda tudo e guarda no banco. Cada rodada substitui a anterior."""
+def _saved_choice(conn, name: str, root: str) -> tuple[Params, bool] | None:
+    row = conn.execute(
+        "SELECT params, chosen_ok FROM bot_backtests WHERE strategy = %s AND root = %s AND grid_version = %s",
+        (name, root, GRID_VERSION),
+    ).fetchone()
+    conn.commit()
+    return (Params(**row[0]), row[1]) if row else None
+
+
+def run_all(conn, now: datetime | None = None, days: int = 1095, research: bool = False) -> list[dict]:
+    """Roda tudo e guarda no banco. A escolha de variações (lenta) só é refeita com
+    `research` ou quando GRID_VERSION muda; no dia a dia, só atualiza os resultados."""
     now = now or datetime.now(UTC)
     # Só pregões encerrados: o dia de hoje pela metade distorceria a saída por horário.
     today = now.astimezone(market.BRT).replace(hour=0, minute=0, second=0, microsecond=0)
     out = []
     for root in SPECS:
         m = market.load(conn, root, now - timedelta(days=days), today)
-        for name in STRATEGIES:
-            trades = run_strategy(name, m)
+        for name in GRID:
+            params, chosen_ok = (None if research else _saved_choice(conn, name, root)) or choose(name, m)
+            trades = run_strategy(name, params, m)
             row = {
                 "strategy": name,
                 "root": root,
                 "first_day": trades[0].entry_ts.astimezone(market.BRT).date() if trades else None,
                 "last_day": trades[-1].entry_ts.astimezone(market.BRT).date() if trades else None,
-                **summarize(trades),
+                **summarize(trades, chosen_ok),
+                "chosen_ok": chosen_ok,
+                "params": Jsonb(params.to_dict()),
+                "grid_version": GRID_VERSION,
             }
             _save(conn, row, trades)
             out.append(row)
