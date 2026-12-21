@@ -298,6 +298,9 @@ def make_handler(client, token: str | None):
                 url = urlparse(self.path)
                 if url.path == "/health":
                     h = client.health()
+                    if token and self.headers.get("X-Bridge-Token") != token:
+                        # sem token, só o essencial (o healthcheck do Docker não manda token)
+                        h = {"ok": h.get("ok", False), "connected": h.get("connected", False)}
                     return self._send(200 if h.get("ok") else 503, h)
                 if token and self.headers.get("X-Bridge-Token") != token:
                     raise BridgeError(401, "token inválido")
@@ -343,11 +346,15 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(asctime)s %(levelname)s %(message)s")
     host = os.environ.get("BRIDGE_HOST", "0.0.0.0")
     port = int(os.environ.get("BRIDGE_PORT", "8765"))
+    token = os.environ.get("BRIDGE_TOKEN") or None
+    if not token and host not in ("127.0.0.1", "localhost") and os.environ.get("MT5_FAKE") != "1":
+        log.error("BRIDGE_TOKEN é obrigatório quando a ponte escuta fora de 127.0.0.1; encerrando")
+        sys.exit(2)
     client = build_client()
     if isinstance(client, Mt5Client):
         threading.Thread(target=connection_loop, args=(client, threading.Event()), daemon=True).start()
     # HTTPServer de uma thread só; o acesso ao MT5 é serializado por client.lock.
-    server = HTTPServer((host, port), make_handler(client, os.environ.get("BRIDGE_TOKEN") or None))
+    server = HTTPServer((host, port), make_handler(client, token))
     log.info("ponte MT5 ouvindo em %s:%s", host, port)
     server.serve_forever()
 

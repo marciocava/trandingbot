@@ -43,3 +43,9 @@ jobs:
         run: docker build -f services/collector_market/Dockerfile -t collector-market .
       - name: Sintaxe do entrypoint da ponte
         run: bash -n bridge_mt5/entrypoint.sh
+      - name: Sintaxe do instalador Windows da ponte
+        shell: pwsh
+        run: |
+          $t = $null; $e = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("bridge_mt5/windows/install.ps1", [ref]$t, [ref]$e) | Out-Null
+          if ($e) { $e | ForEach-Object { Write-Error $_.ToString() }; exit 1 }

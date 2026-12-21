@@ -75,7 +75,9 @@ O CI (GitHub Actions) roda lint, testes com TimescaleDB e o build da imagem.
    ambiente production, repositório `marciocava/trandingbot`, branch `main`,
    arquivo `docker-compose.yml`. Variáveis obrigatórias: `POSTGRES_PASSWORD`.
    Opcionais: `MT5_BRIDGE_URL`, `MT5_BRIDGE_TOKEN`, `BINANCE_BASE_URL`, `LOG_LEVEL`.
-2. **Ponte MT5:** outro recurso Docker Compose com `bridge_mt5/docker-compose.yml`
+2. **Ponte MT5:** roda numa VPS Windows (plano B, ver
+   [bridge_mt5/windows/README.md](bridge_mt5/windows/README.md)); no principal,
+   `MT5_BRIDGE_URL=http://<IP da VPS Windows>:8765`. A alternativa sob Wine é outro recurso Docker Compose com `bridge_mt5/docker-compose.yml`
    (Base Directory `/bridge_mt5`, Compose Location `/docker-compose.yml`).
    Variáveis: `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` da conta **demo**
    (podem apontar para Shared Variables, ex. `{{environment.MT5_LOGIN}}`) e

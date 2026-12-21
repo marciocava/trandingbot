@@ -5,6 +5,10 @@ ela (HTTP para histórico na Fase 1; Redis para ordens a partir da Fase 4).
 
 ## Como roda
 
+> **21/12/2026: a ponte foi para uma VPS Windows (plano B).** Sob Wine o terminal
+> abria mas não respondia (`-10003`). Passo a passo em [windows/README.md](windows/README.md).
+> O container Wine abaixo fica como referência.
+
 Decisão de 20/12/2026: MT5 sob **Wine num container** na VPS do Coolify. Plano B:
 VPS Windows Server 2022 rodando `app/bridge.py` direto com o Python do Windows.
 
