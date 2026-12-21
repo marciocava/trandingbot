@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from . import market, orders
 from .bridge_client import BridgeClient, OrderError
-from .strategies import FLAT_AT, SPECS, STRATEGIES, evaluate
+from .strategies import FLAT_AT, GRID_VERSION, SPECS, STRATEGIES, Params, evaluate
 
 log = logging.getLogger(__name__)
 
@@ -70,12 +70,15 @@ class Engine:
         self.conn.commit()
         return float(row[0])
 
-    def _allowed(self, root: str) -> list[str]:
-        if self.mode == "todas":
-            return list(STRATEGIES)
-        rows = self.conn.execute("SELECT strategy FROM bot_backtests WHERE root = %s AND approved", (root,)).fetchall()
+    def _allowed(self, root: str) -> dict[str, Params]:
+        """Estratégias liberadas, com a variação que o backtest escolheu."""
+        rows = self.conn.execute(
+            "SELECT strategy, params FROM bot_backtests WHERE root = %s AND grid_version = %s AND (approved OR %s)",
+            (root, GRID_VERSION, self.mode == "todas"),
+        ).fetchall()
         self.conn.commit()
-        return [s for s in STRATEGIES if (s,) in rows]
+        found = dict(rows)
+        return {s: Params(**found[s]) for s in STRATEGIES if s in found}
 
     def _check_root(self, root: str, now: datetime, local: datetime, positions: list[dict]) -> None:
         last = self.conn.execute(
@@ -88,7 +91,7 @@ class Engine:
         self.seen[root] = last
         if now - (last + market.M5) > MAX_BAR_AGE or any(p["symbol"].startswith(root) for p in positions):
             return
-        m = market.load(self.conn, root, now - timedelta(days=5), now)
+        m = market.load(self.conn, root, now - timedelta(days=7), now)
         if not m.days:
             return
         today = m.days[-1]
@@ -99,10 +102,10 @@ class Engine:
             for r in self.conn.execute("SELECT strategy FROM bot_orders WHERE root = %s AND ts >= %s", (root, start))
         }
         self.conn.commit()
-        for name in self._allowed(root):
+        for name, params in self._allowed(root).items():
             if name in done:
                 continue
-            sig = evaluate(name, m, today, len(today) - 1)
+            sig = evaluate(name, params, m, today, len(today) - 1)
             if sig is None:
                 continue
             log.info("sinal: %s %s %s stop=%.1f alvo=%.1f", name, sig.side, root, sig.sl, sig.tp)

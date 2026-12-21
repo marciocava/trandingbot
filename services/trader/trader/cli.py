@@ -4,6 +4,7 @@ trader teste [--ativo WIN|WDO] [--venda] [--segundos 30]   abre 1 minicontrato e
 trader posicoes                                            posições abertas do robô
 trader fechar [--ativo WIN|WDO]                            fecha as posições do robô
 trader backtest                                            testa as estratégias no histórico
+trader pesquisa                                            reescolhe as variações (alguns minutos) e testa
 trader pausar / trader retomar                             para ou libera novas ordens automáticas
 trader run                                                 robô automático (TRADER_AUTO) e registro dos negócios
 """
@@ -66,19 +67,19 @@ def print_backtest(rows: list[dict]) -> None:
         if not r["trades"]:
             print(f"{name:20} sem operações no histórico")
             continue
-        status = "APROVADA" if r["approved"] else "poucos dados" if r["trades"] < backtest.MIN_TRADES else "reprovada"
+        proof = f"prova R$ {r['recent_result']:.2f} em {r['recent_trades']}" if r["recent_trades"] else "sem prova"
         print(
-            f"{name:20} {status:12} {r['trades']:4} operações, {100 * r['wins'] / r['trades']:.0f}% de acerto,"
-            f" resultado R$ {r['result']:.2f}, pior queda R$ {r['max_drawdown']:.2f}"
-            f" ({r['first_day']:%d/%m/%Y} a {r['last_day']:%d/%m/%Y})"
+            f"{name:20} {r['status'].upper():20} total R$ {r['result']:.2f} em {r['trades']} operações,"
+            f" {100 * r['wins'] / r['trades']:.0f}% de acerto, pior queda R$ {r['max_drawdown']:.2f}, {proof}"
         )
+    print(f"Prova: de {backtest.HOLDOUT:%d/%m/%Y} em diante, período que não participou da escolha.")
 
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="trader")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
-    for name in ("posicoes", "backtest", "pausar", "retomar"):
+    for name in ("posicoes", "backtest", "pesquisa", "pausar", "retomar"):
         sub.add_parser(name)
     test = sub.add_parser("teste")
     test.add_argument("--venda", action="store_true")
@@ -101,11 +102,12 @@ def main(argv=None) -> None:
         run(settings, bridge, stop)
         return
 
-    if args.cmd in ("backtest", "pausar", "retomar"):
+    if args.cmd in ("backtest", "pesquisa", "pausar", "retomar"):
         conn = db.connect(settings.db_dsn)
         db.apply_migrations(conn)
-        if args.cmd == "backtest":
-            print_backtest(backtest.run_all(conn))
+        if args.cmd in ("backtest", "pesquisa"):
+            print("Calculando, pode levar alguns minutos...", flush=True)
+            print_backtest(backtest.run_all(conn, research=args.cmd == "pesquisa"))
         else:
             set_paused(conn, args.cmd == "pausar")
             print("Robô pausado: nenhuma ordem nova." if args.cmd == "pausar" else "Robô liberado.")
