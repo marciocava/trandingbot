@@ -14,6 +14,7 @@ from .strategies import (
     FLAT_AT,
     GRID_VERSION,
     SPECS,
+    SR,
     STRATEGIES,
     Params,
     Signal,
@@ -55,7 +56,7 @@ def parse_mode(mode: str) -> set[tuple[str, str]] | None:
         if len(pair) != 2 or pair[0] not in STRATEGIES or pair[1] not in SPECS:
             raise ValueError(f"TRADER_AUTO inválido: {mode!r}; use {', '.join(MODES)} ou estratégia:ativo")
     if len({(base_name(name), root) for name, root in pairs}) < len(pairs):
-        raise ValueError(f"TRADER_AUTO inválido: {mode!r}; escolha a estratégia ou a versão _sr dela, não as duas")
+        raise ValueError(f"TRADER_AUTO inválido: {mode!r}; escolha uma só versão de cada estratégia por ativo")
     return pairs
 
 
@@ -144,8 +145,10 @@ class Engine:
         self.conn.commit()
         found = dict(rows)
         names = [s for s in STRATEGIES if s in found and (self.only is None or (s, root) in self.only)]
-        # Nos modos aprovadas e todas, a versão _sr só entra se a original não está liberada.
-        return {s: Params(**found[s]) for s in names if s == base_name(s) or base_name(s) not in names}
+        # Nos modos aprovadas e todas, uma versão (_sr, _movel, _15m) só entra se nenhuma anterior
+        # da mesma estratégia está liberada; a original vem primeiro.
+        first = {base_name(s): s for s in reversed(names)}
+        return {s: Params(**found[s]) for s in names if first[base_name(s)] == s}
 
     def _check_root(self, root: str, now: datetime, local: datetime, positions: list[dict]) -> None:
         last = self.conn.execute(
@@ -169,7 +172,7 @@ class Engine:
         start = local.replace(hour=0, minute=0, second=0, microsecond=0)
         # Conta também as recusadas: uma recusa não vira tentativa a cada candle.
         done = {
-            base_name(r[0])  # trocar pela versão _sr no meio do dia não dá direito a outra operação
+            base_name(r[0])  # trocar de versão no meio do dia não dá direito a outra operação
             for r in self.conn.execute("SELECT strategy FROM bot_orders WHERE root = %s AND ts >= %s", (root, start))
         }
         self.conn.commit()
@@ -186,7 +189,7 @@ class Engine:
             else:
                 reason = self._enter(name, root, sig)
                 busy = True  # uma posição por ativo, e uma tentativa por candle
-            if verdict and (name == base_name(name) or reason not in REPEATED):
+            if verdict and (not name.endswith(SR) or reason not in REPEATED):
                 accepted = reason == ORDER_DONE
                 store.record_decision(self.conn, today[i].end, name, root, verdict, accepted, reason)
                 log.info("decisão: %s %s %s: %s", name, verdict.side, root, reason)
