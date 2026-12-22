@@ -65,11 +65,11 @@ def print_backtest(rows: list[dict]) -> None:
     for r in rows:
         name = f"{r['strategy']} {r['root']}"
         if not r["trades"]:
-            print(f"{name:20} sem operações no histórico")
+            print(f"{name:24} sem operações no histórico")
             continue
         proof = f"prova R$ {r['recent_result']:.2f} em {r['recent_trades']}" if r["recent_trades"] else "sem prova"
         print(
-            f"{name:20} {r['status'].upper():20} total R$ {r['result']:.2f} em {r['trades']} operações,"
+            f"{name:24} {r['status'].upper():20} total R$ {r['result']:.2f} em {r['trades']} operações,"
             f" {100 * r['wins'] / r['trades']:.0f}% de acerto, pior queda R$ {r['max_drawdown']:.2f}, {proof}"
         )
     print(f"Prova: de {backtest.HOLDOUT:%d/%m/%Y} em diante, período que não participou da escolha.")

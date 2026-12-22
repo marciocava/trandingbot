@@ -165,6 +165,21 @@ painel "Placar do robô". O stop móvel precisa da ponte atualizada (`update.ps1
 esta estratégia não entra. Para observar na demo mesmo sem aprovação no backtest:
 `TRADER_AUTO=rompimento_volume:WIN,rompimento_volume:WDO`.
 
+## Alvo por suporte e resistência (versões `_sr`)
+
+Toda estratégia de alvo fixo tem uma versão `_sr` (ex. `bitcoin_sr`): mesma entrada, mesma variação
+escolhida pela pesquisa, mas com o alvo ajustado. A `rompimento_volume` não tem alvo e fica de fora.
+
+- Olha os últimos 60 candles de 1 hora já fechados da série contínua, montados com os M5 do banco.
+- Topo é o candle com máxima maior que a dos dois vizinhos; fundo, com mínima menor. O nível só vale
+  depois que o vizinho seguinte fecha.
+- Venda usa o suporte mais próximo abaixo do fechamento do candle do sinal; compra, a resistência acima.
+- O alvo vem para antes do nível (folga de 60 pontos no WIN, 2 no WDO), e nunca é esticado.
+- Nível a menos de 0,8 do stop: não entra naquele candle. Se o sinal continuar valendo no próximo, avalia de novo.
+
+Para usar, troque o nome em `TRADER_AUTO`: `bitcoin_sr:WIN` no lugar de `bitcoin:WIN`. As duas juntas
+no mesmo ativo são recusadas. O "Placar do robô" compara o backtest sem e com o ajuste.
+
 ## Estudo de correlação
 
 Ver [research/README.md](research/README.md). Gera um relatório markdown com
