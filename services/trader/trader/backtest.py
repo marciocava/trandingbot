@@ -13,14 +13,25 @@ Como uma estratégia é aprovada:
 import logging
 import math
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from psycopg.types.json import Jsonb
 
 from . import market
 from .market import Bar, Market
-from .strategies import FLAT_AT, GRID, GRID_VERSION, SPECS, Params, Signal, base_name, evaluate, trailing_offset
+from .strategies import (
+    FLAT_AT,
+    GRID,
+    GRID_VERSION,
+    SPECS,
+    Params,
+    Signal,
+    base_name,
+    evaluate,
+    same_params,
+    trailing_offset,
+)
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +126,7 @@ def split(trades: list[Trade]) -> tuple[list[float], list[float], list[float]]:
 
 def choose(name: str, m: Market, fixed: Params | None = None) -> tuple[Params, bool]:
     """Melhor variação sem olhar a prova (ou a `fixed`), e se a família inteira se sustentou."""
-    before = Market(m.root, [d for d in m.days if d[0].ts < HOLDOUT], m.external, m.events, m.external_h1, m.memo)
+    before = replace(m, days=[d for d in m.days if d[0].ts < HOLDOUT])
     ranked = []
     for k, params in enumerate(GRID[name]):
         fit, check, _ = split(run_strategy(name, params, before))
@@ -176,8 +187,7 @@ def run_all(conn, now: datetime | None = None, days: int = 1095, research: bool 
         m = market.load(conn, root, now - timedelta(days=days), today)
         chosen: dict[str, Params] = {}
         for name in sorted(GRID, key=lambda n: (list(GRID).index(base_name(n)), n)):
-            # A versão _sr usa a variação da original: a única diferença entre as duas é o alvo.
-            fixed = chosen[base_name(name)] if name != base_name(name) else None
+            fixed = chosen[base_name(name)] if same_params(name) else None
             saved = None if research else _saved_choice(conn, name, root)
             if saved and fixed and saved[0] != fixed:
                 saved = None

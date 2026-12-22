@@ -177,8 +177,17 @@ escolhida pela pesquisa, mas com o alvo ajustado. A `rompimento_volume` não tem
 - O alvo vem para antes do nível (folga de 60 pontos no WIN, 2 no WDO), e nunca é esticado.
 - Nível a menos de 0,8 do stop: não entra naquele candle. Se o sinal continuar valendo no próximo, avalia de novo.
 
-Para usar, troque o nome em `TRADER_AUTO`: `bitcoin_sr:WIN` no lugar de `bitcoin:WIN`. As duas juntas
-no mesmo ativo são recusadas. O "Placar do robô" compara o backtest sem e com o ajuste.
+## Versões com stop móvel (`_movel`) e de 15 minutos (`_15m`)
+
+- `bitcoin_movel` e `mercados_fora_1h_movel`: mesma entrada, variação e alvo da original. Quando o ganho chega ao
+  tamanho do risco, o stop vai para a entrada e passa a seguir o preço. Precisa da ponte com stop móvel.
+- `bitcoin_15m`, `mercados_fora_1h_15m` e `rompimento_volume_15m`: decidem só quando um candle de 15 min fecha
+  (montado com os M5). Stop, alvo e stop móvel continuam nos candles de 5 min. A variação é escolhida à parte.
+
+## Usar uma versão
+
+Troque o nome em `TRADER_AUTO`: `bitcoin_sr:WIN` no lugar de `bitcoin:WIN`. Duas versões da mesma estratégia
+no mesmo ativo são recusadas. O "Placar do robô" compara o backtest de cada versão com a original.
 
 ## Estudo de correlação
 

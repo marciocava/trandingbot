@@ -7,9 +7,9 @@ import statistics
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
-from .market import BRT, H1, Bar, Market, Series
+from .market import BRT, H1, Bar, Market, Series, resample
 
 
 @dataclass(frozen=True)
@@ -155,26 +155,26 @@ def _catch_up(m: Market, day: list[Bar], i: int, p: Params, outside: float | Non
 
 def outside_markets(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
     """Nasdaq, S&P e DXY nos últimos 30 min (só há ~60 dias de histórico)."""
-    if i < 12:
+    if i < m.candles(60):
         return None
     score = _memo(m, "m5", day[i], lambda: _outside(m.external, _drivers(m.root), day[i].end, 6))
-    return _catch_up(m, day, i, p, score, 6)
+    return _catch_up(m, day, i, p, score, m.candles(30))
 
 
 def outside_markets_1h(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
     """A mesma ideia com candles de 1 hora, que têm 2 anos de histórico."""
-    if i < 12:
+    if i < m.candles(60):
         return None
-    return _catch_up(m, day, i, p, _outside_h1(m, day, i), 12)
+    return _catch_up(m, day, i, p, _outside_h1(m, day, i), m.candles(60))
 
 
 def bitcoin(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
     """Bitcoin como termômetro de risco: a favor do WIN, contra o WDO."""
-    if i < 12:
+    if i < m.candles(60):
         return None
     drivers = {"BTCUSDT": 1 if m.root == "WIN" else -1}
     score = _memo(m, "btc", day[i], lambda: _outside(m.external, drivers, day[i].end, 6))
-    return _catch_up(m, day, i, p, score, 6)
+    return _catch_up(m, day, i, p, score, m.candles(30))
 
 
 # ---------------- fim do dia ----------------
@@ -182,7 +182,7 @@ def bitcoin(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
 
 def day_trend(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
     """Às 16h, segue a direção do dia se ele andou bastante desde a abertura."""
-    if day[i].local != time(15, 55) or i < 60:
+    if day[i].end.astimezone(BRT).time() != time(16) or i < m.candles(300):
         return None
     unit = _memo(m, "unit", day[i], lambda: _avg_range(day, i))
     move = day[i].close - day[0].open
@@ -328,13 +328,25 @@ STRATEGIES: dict[str, Callable[[Market, list[Bar], int, Params], Signal | None]]
 # ---------------- alvo por suporte e resistência (H1) ----------------
 
 SR = "_sr"  # bitcoin_sr é a bitcoin com este ajuste
+TRAIL = "_movel"  # mesma entrada e mesmo alvo, com stop móvel
+SLOW = "_15m"  # decide no candle de 15 minutos
+SLOW_STEP = timedelta(minutes=15)
 SR_CANDLES = 60  # candles de 1 hora, cerca de 6 pregões
 SR_BUFFER = {"WIN": 60.0, "WDO": 2.0}  # sai antes do nível, em pontos
 SR_MIN_RISK = 0.8  # nível mais perto que isto vezes o stop: não entra
 
 
 def base_name(name: str) -> str:
-    return name.removesuffix(SR)
+    """bitcoin_sr, bitcoin_movel e bitcoin_15m são versões da bitcoin."""
+    for suffix in (SR, TRAIL, SLOW):
+        name = name.removesuffix(suffix)
+    return name
+
+
+def same_params(name: str) -> bool:
+    """Versão que só muda a saída: usa a variação da original, para a comparação ser justa.
+    A de 15 minutos tem outra escala e passa pela própria escolha."""
+    return name.endswith((SR, TRAIL))
 
 
 def _hourly(days: list[list[Bar]]) -> tuple[list[datetime], list[tuple[float, float]]]:
@@ -404,6 +416,45 @@ def _with_levels(base: str):
     return strategy, explain
 
 
+# ---------------- stop móvel e candles de 15 minutos ----------------
+
+
+def _with_trail(base: str):
+    def strategy(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
+        sig = evaluate(base, p, m, day, i)
+        return sig and replace(sig, trail=sig.sl)
+
+    return strategy
+
+
+def _slow_market(m: Market) -> tuple[Market, dict[datetime, tuple[int, int]]]:
+    """O mesmo mercado em candles de 15 min, e onde está o candle que fecha em cada instante."""
+    key = ("slow", len(m.days), m.days[-1][-1].ts)
+    if key not in m.memo:
+        slow = replace(m, days=[resample(d, SLOW_STEP) for d in m.days], memo={}, step=SLOW_STEP)
+        where = {b.end: (d, j) for d, day in enumerate(slow.days) for j, b in enumerate(day)}
+        m.memo[key] = (slow, where)
+    return m.memo[key]
+
+
+def _on_slow(m: Market, day: list[Bar], i: int, run):
+    """Chama `run` com o candle de 15 min que acaba de fechar; None no meio de um. A ordem, o
+    stop e o stop móvel continuam nos candles de 5 min."""
+    slow, where = _slow_market(m)
+    found = where.get(day[i].end)
+    return run(slow, slow.days[found[0]], found[1]) if found else None
+
+
+def _with_slow(base: str):
+    def strategy(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
+        return _on_slow(m, day, i, lambda slow, d, j: evaluate(base, p, slow, d, j))
+
+    def explain(m: Market, day: list[Bar], i: int, p: Params) -> Verdict | None:
+        return _on_slow(m, day, i, lambda slow, d, j: EXPLAINED[base](slow, d, j, p))
+
+    return strategy, explain
+
+
 # Estratégias que registram cada decisão (tabela bot_decisions). Cuidam do próprio
 # horário e da agenda, para poder dizer que foi esse o motivo da recusa.
 EXPLAINED: dict[str, Callable[[Market, list[Bar], int, Params], Verdict | None]] = {
@@ -432,15 +483,21 @@ GRID: dict[str, list[Params]] = {
 for _name in [n for n, options in GRID.items() if all(p.reward > 0 for p in options)]:
     STRATEGIES[_name + SR], EXPLAINED[_name + SR] = _with_levels(_name)
     GRID[_name + SR] = GRID[_name]
+for _name in ("bitcoin", "mercados_fora_1h"):
+    STRATEGIES[_name + TRAIL] = _with_trail(_name)
+    GRID[_name + TRAIL] = GRID[_name]
+for _name in ("bitcoin", "mercados_fora_1h", "rompimento_volume"):
+    STRATEGIES[_name + SLOW], _explain = _with_slow(_name)
+    GRID[_name + SLOW] = GRID[_name]
+    if _name in EXPLAINED:
+        EXPLAINED[_name + SLOW] = _explain
 
 
 def evaluate(name: str, p: Params, m: Market, day: list[Bar], i: int) -> Signal | None:
     """Estratégia mais os filtros comuns: horário e agenda de alto impacto."""
     if name in EXPLAINED:
         return STRATEGIES[name](m, day, i, p)
-    local = day[i].local
-    minute = local.hour * 60 + local.minute + 5
-    if not FIRST_ENTRY.hour * 60 + FIRST_ENTRY.minute <= minute <= LAST_ENTRY.hour * 60 + LAST_ENTRY.minute:
+    if not FIRST_ENTRY <= day[i].end.astimezone(BRT).time() <= LAST_ENTRY:
         return None
     sig = STRATEGIES[name](m, day, i, p)
     return None if sig is None or m.near_event(day[i].end) else sig

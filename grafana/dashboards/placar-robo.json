@@ -394,7 +394,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  status AS \"Situação\", trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_trades AS \"Operações na prova\", recent_result AS \"Resultado na prova\",\n  max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests WHERE strategy NOT LIKE '%\\_sr' ORDER BY root, strategy"
+          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  status AS \"Situação\", trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_trades AS \"Operações na prova\", recent_result AS \"Resultado na prova\",\n  max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests WHERE strategy !~ '_(sr|movel|15m)$' ORDER BY root, strategy"
         }
       ],
       "fieldConfig": {
@@ -477,7 +477,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n  AND strategy NOT LIKE '%\\_sr' ORDER BY 1"
+          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n  AND strategy !~ '_(sr|movel|15m)$' ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -504,8 +504,8 @@
     {
       "id": 10,
       "type": "table",
-      "title": "Backtest: vale puxar o alvo para suporte e resistência?",
-      "description": "Mesma estratégia e mesma variação, sem e com o ajuste (versão _sr): alvo antes do nível mais próximo do H1 e nenhuma entrada com nível a menos de 0,8 do stop.",
+      "title": "Backtest: vale mudar a estratégia? (original x versões)",
+      "description": "_movel: mesma entrada e alvo, com stop móvel. _15m: decide no candle de 15 min. _sr: alvo antes do suporte ou da resistência do H1. Quanto mais versões testadas, maior a chance de uma parecer boa por sorte.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "trbot-db"
@@ -514,7 +514,7 @@
         "x": 0,
         "y": 43,
         "w": 24,
-        "h": 10
+        "h": 14
       },
       "targets": [
         {
@@ -526,7 +526,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT a.strategy AS \"Estratégia\", a.root AS \"Ativo\",\n  a.trades AS \"Operações sem\", b.trades AS \"Operações com\",\n  a.result AS \"Resultado sem\", b.result AS \"Resultado com\",\n  a.recent_result AS \"Prova sem\", b.recent_result AS \"Prova com\",\n  a.max_drawdown AS \"Pior queda sem\", b.max_drawdown AS \"Pior queda com\", b.status AS \"Situação com\"\nFROM bot_backtests a JOIN bot_backtests b ON b.root = a.root AND b.strategy = a.strategy || '_sr'\nORDER BY a.root, a.strategy"
+          "rawSql": "SELECT b.strategy AS \"Versão\", a.root AS \"Ativo\",\n  a.trades AS \"Operações original\", b.trades AS \"Operações versão\",\n  a.result AS \"Resultado original\", b.result AS \"Resultado versão\",\n  a.recent_result AS \"Prova original\", b.recent_result AS \"Prova versão\",\n  a.max_drawdown AS \"Pior queda original\", b.max_drawdown AS \"Pior queda versão\",\n  b.status AS \"Situação versão\"\nFROM bot_backtests a JOIN bot_backtests b ON b.root = a.root\n  AND b.strategy IN (a.strategy || '_sr', a.strategy || '_movel', a.strategy || '_15m')\nORDER BY a.root, b.strategy"
         }
       ],
       "fieldConfig": {
@@ -535,7 +535,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Resultado sem"
+              "options": "Resultado original"
             },
             "properties": [
               {
@@ -551,7 +551,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Resultado com"
+              "options": "Resultado versão"
             },
             "properties": [
               {
@@ -567,7 +567,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Prova sem"
+              "options": "Prova original"
             },
             "properties": [
               {
@@ -583,7 +583,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Prova com"
+              "options": "Prova versão"
             },
             "properties": [
               {
@@ -599,7 +599,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Pior queda sem"
+              "options": "Pior queda original"
             },
             "properties": [
               {
@@ -615,7 +615,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Pior queda com"
+              "options": "Pior queda versão"
             },
             "properties": [
               {
@@ -643,7 +643,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 57,
         "w": 24,
         "h": 10
       },

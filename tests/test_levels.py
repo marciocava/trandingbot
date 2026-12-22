@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from trader import backtest, engine, strategies
 from trader.market import H1, M5, Bar, Market
-from trader.strategies import GRID, GRID_VERSION, SR, Params, Signal, adjust_target, evaluate, price_levels
+from trader.strategies import GRID, GRID_VERSION, SR, Params, Signal, adjust_target, base_name, evaluate, price_levels
 
 from .test_strategies import FLAT, NOW, OPEN, FakeBridge, bars
 from .test_strategies import P as BASE
@@ -82,9 +82,7 @@ def test_too_close_level_discards_the_entry(adjust):
 
 
 def test_every_fixed_target_strategy_has_the_version():
-    assert {n for n in GRID if n.endswith(SR)} == {n + SR for n in GRID if not n.endswith(SR)} - {
-        "rompimento_volume" + SR
-    }
+    assert {n for n in GRID if n.endswith(SR)} == {base_name(n) + SR for n in GRID} - {"rompimento_volume" + SR}
 
 
 def _history_with(level_high):
@@ -115,7 +113,7 @@ def test_comparison_uses_the_same_variation(monkeypatch):
 
 def test_mode_refuses_both_versions_on_the_same_asset():
     assert engine.parse_mode("bitcoin_sr:WIN,bitcoin:WDO")
-    with pytest.raises(ValueError, match="não as duas"):
+    with pytest.raises(ValueError, match="uma só versão"):
         engine.parse_mode("bitcoin:WIN,bitcoin_sr:WIN")
 
 

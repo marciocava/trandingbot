@@ -130,7 +130,7 @@ def build() -> dict:
             '  recent_trades AS "Operações na prova", recent_result AS "Resultado na prova",\n'
             '  max_drawdown AS "Pior queda",\n'
             '  first_day AS "De", last_day AS "Até"\n'
-            "FROM bot_backtests WHERE strategy NOT LIKE '%\\_sr' ORDER BY root, strategy",
+            "FROM bot_backtests WHERE strategy !~ '_(sr|movel|15m)$' ORDER BY root, strategy",
             "As variações são escolhidas só com dados até junho de 2026. A prova usa de julho de 2026 em diante, "
             "que não participou da escolha. Só é aprovada quem vai bem nos dois. Custos estimados já descontados.",
             overrides=money("Resultado", "Resultado na prova", "Pior queda"),
@@ -145,7 +145,7 @@ def build() -> dict:
             "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n"
             "  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\n"
             "FROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n"
-            "  AND strategy NOT LIKE '%\\_sr' ORDER BY 1",
+            "  AND strategy !~ '_(sr|movel|15m)$' ORDER BY 1",
             "Simulação. Resultado passado não garante resultado futuro.",
             fmt="time_series",
             defaults=line,
@@ -156,22 +156,30 @@ def build() -> dict:
     panels.append(
         panel(
             "table",
-            "Backtest: vale puxar o alvo para suporte e resistência?",
+            "Backtest: vale mudar a estratégia? (original x versões)",
             0,
             43,
             24,
-            10,
-            'SELECT a.strategy AS "Estratégia", a.root AS "Ativo",\n'
-            '  a.trades AS "Operações sem", b.trades AS "Operações com",\n'
-            '  a.result AS "Resultado sem", b.result AS "Resultado com",\n'
-            '  a.recent_result AS "Prova sem", b.recent_result AS "Prova com",\n'
-            '  a.max_drawdown AS "Pior queda sem", b.max_drawdown AS "Pior queda com", b.status AS "Situação com"\n'
-            "FROM bot_backtests a JOIN bot_backtests b ON b.root = a.root AND b.strategy = a.strategy || '_sr'\n"
-            "ORDER BY a.root, a.strategy",
-            "Mesma estratégia e mesma variação, sem e com o ajuste (versão _sr): alvo antes do nível mais próximo "
-            "do H1 e nenhuma entrada com nível a menos de 0,8 do stop.",
+            14,
+            'SELECT b.strategy AS "Versão", a.root AS "Ativo",\n'
+            '  a.trades AS "Operações original", b.trades AS "Operações versão",\n'
+            '  a.result AS "Resultado original", b.result AS "Resultado versão",\n'
+            '  a.recent_result AS "Prova original", b.recent_result AS "Prova versão",\n'
+            '  a.max_drawdown AS "Pior queda original", b.max_drawdown AS "Pior queda versão",\n'
+            '  b.status AS "Situação versão"\n'
+            "FROM bot_backtests a JOIN bot_backtests b ON b.root = a.root\n"
+            "  AND b.strategy IN (a.strategy || '_sr', a.strategy || '_movel', a.strategy || '_15m')\n"
+            "ORDER BY a.root, b.strategy",
+            "_movel: mesma entrada e alvo, com stop móvel. _15m: decide no candle de 15 min. "
+            "_sr: alvo antes do suporte ou da resistência do H1. Quanto mais versões testadas, maior a chance de "
+            "uma parecer boa por sorte.",
             overrides=money(
-                "Resultado sem", "Resultado com", "Prova sem", "Prova com", "Pior queda sem", "Pior queda com"
+                "Resultado original",
+                "Resultado versão",
+                "Prova original",
+                "Prova versão",
+                "Pior queda original",
+                "Pior queda versão",
             ),
         )
     )
@@ -180,7 +188,7 @@ def build() -> dict:
             "table",
             "Por que o robô entrou ou não",
             0,
-            53,
+            57,
             24,
             10,
             'SELECT ts AS "Quando", strategy AS "Estratégia", root AS "Ativo",\n'

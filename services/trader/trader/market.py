@@ -25,10 +25,11 @@ class Bar:
     low: float
     close: float
     volume: float = 0.0  # contratos negociados
+    span: timedelta = M5  # duração do candle
 
     @property
     def end(self) -> datetime:
-        return self.ts + M5
+        return self.ts + self.span
 
     @property
     def local(self) -> time:
@@ -63,9 +64,34 @@ class Market:
     # O Yahoo só guarda ~60 dias de M5, mas 2 anos de H1: é o que permite testar de verdade.
     external_h1: dict[str, Series] = field(default_factory=dict)
     memo: dict = field(default_factory=dict)  # medidas que não dependem dos parâmetros
+    step: timedelta = M5  # duração dos candles em `days`
+
+    def candles(self, minutes: int) -> int:
+        """Quantos candles cabem em `minutes`."""
+        return minutes * 60 // int(self.step.total_seconds())
 
     def near_event(self, now: datetime, margin: timedelta = timedelta(minutes=15)) -> bool:
         return any(abs(e - now) <= margin for e in self.events)
+
+
+def resample(day: list[Bar], step: timedelta) -> list[Bar]:
+    """Junta os M5 de um pregão em candles maiores, alinhados ao relógio."""
+    groups: dict[datetime, list[Bar]] = {}
+    for b in day:
+        start = b.ts - (b.ts - b.ts.replace(hour=0, minute=0, second=0, microsecond=0)) % step
+        groups.setdefault(start, []).append(b)
+    return [
+        Bar(
+            ts,
+            g[0].open,
+            max(b.high for b in g),
+            min(b.low for b in g),
+            g[-1].close,
+            sum(b.volume for b in g),
+            step,
+        )
+        for ts, g in groups.items()
+    ]
 
 
 def split_days(bars: list[Bar]) -> list[list[Bar]]:
