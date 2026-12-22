@@ -394,7 +394,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  status AS \"Situação\", trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_trades AS \"Operações na prova\", recent_result AS \"Resultado na prova\",\n  max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests ORDER BY root, strategy"
+          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  status AS \"Situação\", trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_trades AS \"Operações na prova\", recent_result AS \"Resultado na prova\",\n  max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests WHERE strategy NOT LIKE '%\\_sr' ORDER BY root, strategy"
         }
       ],
       "fieldConfig": {
@@ -477,7 +477,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years' ORDER BY 1"
+          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n  AND strategy NOT LIKE '%\\_sr' ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -504,8 +504,8 @@
     {
       "id": 10,
       "type": "table",
-      "title": "Rompimento com volume: por que entrou ou não",
-      "description": "Uma linha por candle de 5 min que rompeu o topo ou o fundo dos 20 anteriores.",
+      "title": "Backtest: vale puxar o alvo para suporte e resistência?",
+      "description": "Mesma estratégia e mesma variação, sem e com o ajuste (versão _sr): alvo antes do nível mais próximo do H1 e nenhuma entrada com nível a menos de 0,8 do stop.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "trbot-db"
@@ -526,7 +526,138 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT ts AS \"Quando\", root AS \"Ativo\",\n  CASE side WHEN 'buy' THEN 'compra' ELSE 'venda' END AS \"Lado\",\n  CASE WHEN accepted THEN 'entrou' ELSE 'não entrou' END AS \"Decisão\", reason AS \"Motivo\",\n  round(volume_ratio::numeric, 2) AS \"Volume / média\", macro AS \"Mercados de fora\"\nFROM bot_decisions ORDER BY ts DESC LIMIT 100"
+          "rawSql": "SELECT a.strategy AS \"Estratégia\", a.root AS \"Ativo\",\n  a.trades AS \"Operações sem\", b.trades AS \"Operações com\",\n  a.result AS \"Resultado sem\", b.result AS \"Resultado com\",\n  a.recent_result AS \"Prova sem\", b.recent_result AS \"Prova com\",\n  a.max_drawdown AS \"Pior queda sem\", b.max_drawdown AS \"Pior queda com\", b.status AS \"Situação com\"\nFROM bot_backtests a JOIN bot_backtests b ON b.root = a.root AND b.strategy = a.strategy || '_sr'\nORDER BY a.root, a.strategy"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resultado sem"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resultado com"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Prova sem"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Prova com"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pior queda sem"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pior queda com"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyBRL"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Por que o robô entrou ou não",
+      "description": "Rompimento com volume: uma linha por candle que rompeu o topo ou o fundo dos 20 anteriores. Estratégias _sr: uma linha por sinal, com o suporte ou a resistência que mexeu no alvo.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT ts AS \"Quando\", strategy AS \"Estratégia\", root AS \"Ativo\",\n  CASE side WHEN 'buy' THEN 'compra' ELSE 'venda' END AS \"Lado\",\n  CASE WHEN accepted THEN 'entrou' ELSE 'não entrou' END AS \"Decisão\", reason AS \"Motivo\",\n  round(volume_ratio::numeric, 2) AS \"Volume / média\", macro AS \"Detalhes\"\nFROM bot_decisions ORDER BY ts DESC LIMIT 100"
         }
       ],
       "fieldConfig": {

@@ -9,11 +9,24 @@ from datetime import UTC, datetime, timedelta
 
 from . import market, orders, store
 from .bridge_client import BridgeClient, OrderError
-from .strategies import EXPLAINED, FLAT_AT, GRID_VERSION, SPECS, STRATEGIES, Params, Signal, evaluate, trailing_offset
+from .strategies import (
+    EXPLAINED,
+    FLAT_AT,
+    GRID_VERSION,
+    SPECS,
+    STRATEGIES,
+    Params,
+    Signal,
+    base_name,
+    evaluate,
+    trailing_offset,
+)
 
 log = logging.getLogger(__name__)
 
 ORDER_DONE = "ordem executada"
+ALREADY_TRADED, ALREADY_OPEN = "já operou hoje", "já havia posição aberta no ativo"
+REPEATED = (ALREADY_TRADED, ALREADY_OPEN)  # nas _sr o sinal dura vários candles: não registra cada um
 MODES = ("off", "aprovadas", "todas")
 MAX_BAR_AGE = timedelta(minutes=4)  # sinal velho não vale mais
 
@@ -41,6 +54,8 @@ def parse_mode(mode: str) -> set[tuple[str, str]] | None:
     for pair in pairs:
         if len(pair) != 2 or pair[0] not in STRATEGIES or pair[1] not in SPECS:
             raise ValueError(f"TRADER_AUTO inválido: {mode!r}; use {', '.join(MODES)} ou estratégia:ativo")
+    if len({(base_name(name), root) for name, root in pairs}) < len(pairs):
+        raise ValueError(f"TRADER_AUTO inválido: {mode!r}; escolha a estratégia ou a versão _sr dela, não as duas")
     return pairs
 
 
@@ -128,9 +143,9 @@ class Engine:
         ).fetchall()
         self.conn.commit()
         found = dict(rows)
-        return {
-            s: Params(**found[s]) for s in STRATEGIES if s in found and (self.only is None or (s, root) in self.only)
-        }
+        names = [s for s in STRATEGIES if s in found and (self.only is None or (s, root) in self.only)]
+        # Nos modos aprovadas e todas, a versão _sr só entra se a original não está liberada.
+        return {s: Params(**found[s]) for s in names if s == base_name(s) or base_name(s) not in names}
 
     def _check_root(self, root: str, now: datetime, local: datetime, positions: list[dict]) -> None:
         last = self.conn.execute(
@@ -147,14 +162,14 @@ class Engine:
         allowed = self._allowed(root)
         if busy and not EXPLAINED.keys() & allowed.keys():
             return
-        m = market.load(self.conn, root, now - timedelta(days=7), now)
+        m = market.load(self.conn, root, now - timedelta(days=16), now)  # 60 candles de 1 hora, com folga para feriados
         if not m.days:
             return
         today = m.days[-1]
         start = local.replace(hour=0, minute=0, second=0, microsecond=0)
         # Conta também as recusadas: uma recusa não vira tentativa a cada candle.
         done = {
-            r[0]
+            base_name(r[0])  # trocar pela versão _sr no meio do dia não dá direito a outra operação
             for r in self.conn.execute("SELECT strategy FROM bot_orders WHERE root = %s AND ts >= %s", (root, start))
         }
         self.conn.commit()
@@ -164,14 +179,14 @@ class Engine:
             sig = evaluate(name, params, m, today, i)
             if sig is None:
                 reason = verdict.reason if verdict else None
-            elif name in done:
-                reason = "já operou hoje"
+            elif base_name(name) in done:
+                reason = ALREADY_TRADED
             elif busy:
-                reason = "já havia posição aberta no ativo"
+                reason = ALREADY_OPEN
             else:
                 reason = self._enter(name, root, sig)
                 busy = True  # uma posição por ativo, e uma tentativa por candle
-            if verdict:
+            if verdict and (name == base_name(name) or reason not in REPEATED):
                 accepted = reason == ORDER_DONE
                 store.record_decision(self.conn, today[i].end, name, root, verdict, accepted, reason)
                 log.info("decisão: %s %s %s: %s", name, verdict.side, root, reason)

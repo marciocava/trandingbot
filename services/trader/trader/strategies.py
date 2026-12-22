@@ -4,12 +4,12 @@ backtest e ao vivo. GRID lista as poucas variações que a pesquisa pode compara
 
 import itertools
 import statistics
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
-from datetime import time
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, time
 
-from .market import BRT, Bar, Market, Series
+from .market import BRT, H1, Bar, Market, Series
 
 
 @dataclass(frozen=True)
@@ -209,7 +209,7 @@ class Verdict:
     side: str
     reason: str
     volume_ratio: float | None  # volume do candle / média dos 20 anteriores
-    macro: str
+    macro: str  # detalhes: mercados de fora, ou o nível que mexeu no alvo
     signal: Signal | None = None
 
 
@@ -325,6 +325,85 @@ STRATEGIES: dict[str, Callable[[Market, list[Bar], int, Params], Signal | None]]
     "rompimento_volume": volume_breakout,
 }
 
+# ---------------- alvo por suporte e resistência (H1) ----------------
+
+SR = "_sr"  # bitcoin_sr é a bitcoin com este ajuste
+SR_CANDLES = 60  # candles de 1 hora, cerca de 6 pregões
+SR_BUFFER = {"WIN": 60.0, "WDO": 2.0}  # sai antes do nível, em pontos
+SR_MIN_RISK = 0.8  # nível mais perto que isto vezes o stop: não entra
+
+
+def base_name(name: str) -> str:
+    return name.removesuffix(SR)
+
+
+def _hourly(days: list[list[Bar]]) -> tuple[list[datetime], list[tuple[float, float]]]:
+    """(fechamentos, (máxima, mínima)) dos candles de 1 hora da série contínua, montados
+    com os M5: ao vivo o H1 pronto chega ao banco depois do M5 que gera o sinal."""
+    ends: list[datetime] = []
+    ranges: list[tuple[float, float]] = []
+    for day in days:
+        for b in day:
+            end = b.ts.replace(minute=0, second=0, microsecond=0) + H1
+            if ends and ends[-1] == end:
+                ranges[-1] = (max(ranges[-1][0], b.high), min(ranges[-1][1], b.low))
+            else:
+                ends.append(end)
+                ranges.append((b.high, b.low))
+    return ends, ranges
+
+
+def price_levels(m: Market, now: datetime) -> tuple[list[float], list[float]]:
+    """(resistências, suportes): topos e fundos entre os últimos 60 candles de 1 hora já
+    fechados. O vizinho seguinte também precisa ter fechado, senão seria ver o futuro."""
+    key = ("hourly", len(m.days), m.days[-1][-1].ts)
+    if key not in m.memo:
+        m.memo[key] = _hourly(m.days)
+    ends, ranges = m.memo[key]
+    k = bisect_right(ends, now)
+    part = ranges[max(0, k - SR_CANDLES) : k]
+    trios = list(zip(part, part[1:], part[2:], strict=False))
+    highs = [b[0] for a, b, c in trios if b[0] > a[0] and b[0] > c[0]]
+    lows = [b[1] for a, b, c in trios if b[1] < a[1] and b[1] < c[1]]
+    return highs, lows
+
+
+def adjust_target(m: Market, price: float, now: datetime, sig: Signal) -> tuple[Signal | None, str]:
+    """Puxa o alvo para antes do nível mais próximo. None se o nível está colado na entrada.
+    Trabalha com distâncias: a ordem sai no contrato vigente, a análise é na série contínua."""
+    highs, lows = price_levels(m, now)
+    if sig.side == "buy":
+        kind, ahead = "resistência", [x - price for x in highs if x > price]
+    else:
+        kind, ahead = "suporte", [price - x for x in lows if x < price]
+    if not ahead:
+        return sig, f"sem {kind} à frente"
+    distance = min(ahead)
+    text = f"{kind} a {distance:g} pontos"
+    if distance < SR_MIN_RISK * sig.sl:
+        return None, f"{text}, colado(a) para um stop de {sig.sl:.0f}"
+    target = distance - SR_BUFFER[m.root]
+    if target >= sig.tp:
+        return sig, f"{text}, alvo mantido"
+    return replace(sig, tp=target), f"{text}, alvo de {sig.tp:.0f} para {target:.0f}"
+
+
+def _with_levels(base: str):
+    def explain(m: Market, day: list[Bar], i: int, p: Params) -> Verdict | None:
+        sig = evaluate(base, p, m, day, i)
+        if sig is None:
+            return None
+        adjusted, note = adjust_target(m, day[i].close, day[i].end, sig)
+        reason = "entrada" if adjusted else f"não entrou: {note}"
+        return Verdict(sig.side, reason, None, note, adjusted)
+
+    def strategy(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
+        v = explain(m, day, i, p)
+        return v.signal if v else None
+
+    return strategy, explain
+
+
 # Estratégias que registram cada decisão (tabela bot_decisions). Cuidam do próprio
 # horário e da agenda, para poder dizer que foi esse o motivo da recusa.
 EXPLAINED: dict[str, Callable[[Market, list[Bar], int, Params], Verdict | None]] = {
@@ -348,6 +427,11 @@ GRID: dict[str, list[Params]] = {
     "tendencia_dia": _grid(stop=[3.0, 6.0], reward=[3.0], threshold=[3.0, 6.0]),
     "rompimento_volume": _grid(stop=[0.0, 1.5], reward=[0.0], volume=[1.3, 1.5]),
 }
+
+# Toda estratégia de alvo fixo ganha uma versão _sr, com as mesmas variações.
+for _name in [n for n, options in GRID.items() if all(p.reward > 0 for p in options)]:
+    STRATEGIES[_name + SR], EXPLAINED[_name + SR] = _with_levels(_name)
+    GRID[_name + SR] = GRID[_name]
 
 
 def evaluate(name: str, p: Params, m: Market, day: list[Bar], i: int) -> Signal | None:

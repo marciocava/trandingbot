@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 
 from . import market
 from .market import Bar, Market
-from .strategies import FLAT_AT, GRID, GRID_VERSION, SPECS, Params, Signal, evaluate, trailing_offset
+from .strategies import FLAT_AT, GRID, GRID_VERSION, SPECS, Params, Signal, base_name, evaluate, trailing_offset
 
 log = logging.getLogger(__name__)
 
@@ -113,14 +113,14 @@ def split(trades: list[Trade]) -> tuple[list[float], list[float], list[float]]:
     )
 
 
-def choose(name: str, m: Market) -> tuple[Params, bool]:
-    """Melhor variação sem olhar a prova, e se a família inteira se sustentou."""
+def choose(name: str, m: Market, fixed: Params | None = None) -> tuple[Params, bool]:
+    """Melhor variação sem olhar a prova (ou a `fixed`), e se a família inteira se sustentou."""
     before = Market(m.root, [d for d in m.days if d[0].ts < HOLDOUT], m.external, m.events, m.external_h1, m.memo)
     ranked = []
     for k, params in enumerate(GRID[name]):
         fit, check, _ = split(run_strategy(name, params, before))
         ranked.append((min(_t_stat(fit), _t_stat(check)), -k, params, _good(fit) and _good(check), sum(fit + check)))
-    best = max(ranked, key=lambda r: r[:2])
+    best = max((r for r in ranked if fixed is None or r[2] == fixed), key=lambda r: r[:2])
     broad = 2 * sum(r[4] > 0 for r in ranked) >= len(ranked)
     return best[2], best[3] and broad
 
@@ -174,8 +174,15 @@ def run_all(conn, now: datetime | None = None, days: int = 1095, research: bool 
     out = []
     for root in SPECS:
         m = market.load(conn, root, now - timedelta(days=days), today)
-        for name in GRID:
-            params, chosen_ok = (None if research else _saved_choice(conn, name, root)) or choose(name, m)
+        chosen: dict[str, Params] = {}
+        for name in sorted(GRID, key=lambda n: (list(GRID).index(base_name(n)), n)):
+            # A versão _sr usa a variação da original: a única diferença entre as duas é o alvo.
+            fixed = chosen[base_name(name)] if name != base_name(name) else None
+            saved = None if research else _saved_choice(conn, name, root)
+            if saved and fixed and saved[0] != fixed:
+                saved = None
+            params, chosen_ok = saved or choose(name, m, fixed)
+            chosen[name] = params
             trades = run_strategy(name, params, m)
             row = {
                 "strategy": name,
