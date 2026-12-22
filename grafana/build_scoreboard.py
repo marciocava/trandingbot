@@ -152,6 +152,22 @@ def build() -> dict:
         ),
     ]
     panels[-1]["timeFrom"] = "2y"
+    panels.append(
+        panel(
+            "table",
+            "Rompimento com volume: por que entrou ou não",
+            0,
+            43,
+            24,
+            10,
+            'SELECT ts AS "Quando", root AS "Ativo",\n'
+            "  CASE side WHEN 'buy' THEN 'compra' ELSE 'venda' END AS \"Lado\",\n"
+            "  CASE WHEN accepted THEN 'entrou' ELSE 'não entrou' END AS \"Decisão\", reason AS \"Motivo\",\n"
+            '  round(volume_ratio::numeric, 2) AS "Volume / média", macro AS "Mercados de fora"\n'
+            "FROM bot_decisions ORDER BY ts DESC LIMIT 100",
+            "Uma linha por candle de 5 min que rompeu o topo ou o fundo dos 20 anteriores.",
+        )
+    )
     return {
         "uid": "trbot-placar",
         "title": "Placar do robô (conta demo)",

@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 
 from . import market
 from .market import Bar, Market
-from .strategies import FLAT_AT, GRID, GRID_VERSION, SPECS, Params, Signal, evaluate
+from .strategies import FLAT_AT, GRID, GRID_VERSION, SPECS, Params, Signal, evaluate, trailing_offset
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class Trade:
     side: str
     entry: float
     exit: float
-    reason: str  # stop, alvo, horario
+    reason: str  # stop, stop móvel, alvo, horario
     result: float  # R$ líquido, 1 contrato
 
 
@@ -51,7 +51,8 @@ def simulate(root: str, day: list[Bar], i: int, sig: Signal) -> Trade | None:
     sign = 1 if sig.side == "buy" else -1
     stop, target = entry - sign * sig.sl, entry + sign * sig.tp
     exit_, reason, last = rest[-1].close, "horario", rest[-1]
-    for b in rest:
+    stop_reason = "stop"
+    for k, b in enumerate(rest):
         if b.local >= FLAT_AT:
             exit_, last = b.open, b
             break
@@ -59,11 +60,15 @@ def simulate(root: str, day: list[Bar], i: int, sig: Signal) -> Trade | None:
         if sign * (worst - stop) <= 0:
             # abriu além do stop: sai no preço de abertura, pior que o stop
             exit_ = min(b.open, stop) if sign > 0 else max(b.open, stop)
-            reason, last = "stop", b
+            reason, last = stop_reason, b
             break
-        if sign * (best - target) >= 0:
+        if sig.tp and sign * (best - target) >= 0:
             exit_, reason, last = target, "alvo", b
             break
+        # O stop móvel só anda com o candle fechado, como o robô faz ao vivo.
+        offset = trailing_offset(sig.side, sig.trail, rest[: k + 1]) if sig.trail else None
+        if offset is not None and offset > sign * (stop - entry):
+            stop, stop_reason = entry + sign * offset, "stop móvel"
     spec = SPECS[root]
     result = sign * (exit_ - entry) * spec.point_value - spec.cost
     return Trade(rest[0].ts, last.ts, sig.side, entry, exit_, reason, round(result, 2))

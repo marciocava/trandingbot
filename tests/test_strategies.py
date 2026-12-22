@@ -11,10 +11,11 @@ from trader.strategies import GRID, GRID_VERSION, SPECS, Params, Signal, evaluat
 OPEN = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)  # segunda, 9h em Brasília
 
 
-def bars(closes, start=OPEN, spread=10.0):
+def bars(closes, start=OPEN, spread=10.0, volumes=None):
     out, prev = [], closes[0]
     for k, c in enumerate(closes):
-        out.append(Bar(start + k * M5, prev, max(prev, c) + spread, min(prev, c) - spread, c))
+        volume = volumes[k] if volumes else 0.0
+        out.append(Bar(start + k * M5, prev, max(prev, c) + spread, min(prev, c) - spread, c, volume))
         prev = c
     return out
 
@@ -75,9 +76,9 @@ def test_signals_never_use_the_future():
         return Series(series.delay, series.ts[:k], series.close[:k], series.step)
 
     for _ in range(12):
-        day = bars(walk(90, 130000.0))
+        day = bars(walk(90, 130000.0), volumes=[rnd.uniform(500, 3000) for _ in range(90)])
         ext = {s: Series(M5, ts, walk(250, 100.0)) for s in ("BTCUSDT", "NQ=F", "ES=F")}
-        h1 = {s: Series(3 * M5, hours, walk(120, 100.0), H1) for s in ("NQ=F", "ES=F")}
+        h1 = {s: Series(3 * M5, hours, walk(120, 100.0), H1) for s in ("NQ=F", "ES=F", "DX-Y.NYB")}
         full = mk(day, ext)
         full.external_h1 = h1
         for i in range(6, 90):
@@ -187,6 +188,14 @@ def test_split_days_uses_brasilia_date():
 class FakeBridge:
     def __init__(self):
         self.open, self.closed, self.fail = [], 0, None
+        self.can_move, self.moved = True, []
+
+    def health(self):
+        return {"move_stop": self.can_move}
+
+    def move_stop(self, ticket, sl):
+        self.moved.append((ticket, sl))
+        return {"closed": False, "sl": sl}
 
     def positions(self):
         return self.open

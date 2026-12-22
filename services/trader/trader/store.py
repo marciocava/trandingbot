@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 import psycopg
 
 
-def record_order(conn: psycopg.Connection, order_id, strategy, root, side, volume, sl, tp) -> None:
+def record_order(conn: psycopg.Connection, order_id, strategy, root, side, volume, sl, tp, trail=0) -> None:
     """Gravado ANTES do envio, para nenhuma ordem existir sem registro."""
     conn.execute(
-        "INSERT INTO bot_orders (id, strategy, root, side, volume, sl_points, tp_points)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-        (order_id, strategy, root, side, volume, sl, tp),
+        "INSERT INTO bot_orders (id, strategy, root, side, volume, sl_points, tp_points, trail_points)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (order_id, strategy, root, side, volume, sl, tp, trail),
     )
     conn.commit()
 
@@ -20,6 +20,16 @@ def finish_order(conn: psycopg.Connection, order_id, status, position: dict | No
     conn.execute(
         "UPDATE bot_orders SET status = %s, position_id = %s, symbol = %s, price = %s, message = %s WHERE id = %s",
         (status, p.get("ticket"), p.get("symbol"), p.get("price_open"), message, order_id),
+    )
+    conn.commit()
+
+
+def record_decision(conn: psycopg.Connection, ts: datetime, strategy, root, verdict, accepted: bool, reason) -> None:
+    conn.execute(
+        "INSERT INTO bot_decisions (ts, strategy, root, side, accepted, reason, volume_ratio, macro)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (strategy, root, ts) DO UPDATE"
+        " SET accepted = EXCLUDED.accepted, reason = EXCLUDED.reason",
+        (ts, strategy, root, verdict.side, accepted, reason, verdict.volume_ratio, verdict.macro),
     )
     conn.commit()
 

@@ -142,6 +142,29 @@ Para mudar o painel, edite `grafana/build_dashboard.py` e rode
 `python grafana/build_dashboard.py` (um teste confere que o JSON está em dia).
 Mudanças feitas na tela do Grafana não são salvas no repositório.
 
+## Estratégia: rompimento de topo e fundo com volume
+
+`rompimento_volume`, em `services/trader/trader/strategies.py`. Avalia cada candle de 5 min fechado:
+
+| Regra | Como está no código |
+|---|---|
+| Canal | máxima e mínima dos 20 candles anteriores; no começo do dia, completa com os do pregão anterior |
+| Gatilho | fecha além do nível mais a folga (20 pontos no WIN, 1,5 no WDO), ou fecha além do nível com candle de força (corpo de 60% da amplitude) |
+| Volume | pelo menos 1,3x ou 1,5x a média dos 20 anteriores; a pesquisa escolhe |
+| Horário | candle fechado das 9h15 às 11h45 e das 14h às 16h30 |
+| Nasdaq ou DXY contra | exige volume de 2x (com 1 contrato não há como reduzir a mão pela metade). Usa a última hora; sem dado, é neutro |
+| Notícias | não entra a 15 min de evento de alto impacto da agenda (BRL e USD). Manchetes ainda não são coletadas |
+| Stop | outro lado do candle ou 1,5x ATR; a pesquisa escolhe. Respeita o mínimo e o máximo de cada ativo |
+| Saída | sem alvo. Ao ganhar o equivalente ao risco (1:1), o stop vai para a entrada e passa a seguir o preço |
+| Limites | uma operação por dia e por ativo; `TRADER_DAILY_LOSS` fecha tudo e para até o dia seguinte |
+
+A realização parcial no 1:1 não existe: exige pelo menos 2 contratos, e a ponte aceita 1.
+
+Cada rompimento vira uma linha em `bot_decisions` com o motivo da entrada ou da recusa, visível no
+painel "Placar do robô". O stop móvel precisa da ponte atualizada (`update.ps1`); com a ponte antiga
+esta estratégia não entra. Para observar na demo mesmo sem aprovação no backtest:
+`TRADER_AUTO=rompimento_volume:WIN,rompimento_volume:WDO`.
+
 ## Estudo de correlação
 
 Ver [research/README.md](research/README.md). Gera um relatório markdown com

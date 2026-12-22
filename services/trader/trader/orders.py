@@ -14,9 +14,19 @@ log = logging.getLogger(__name__)
 TEST_STOP = {"WIN": 500, "WDO": 15}
 
 
-def place(conn, bridge: BridgeClient, strategy: str, root: str, side: str, sl: float, tp: float = 0, volume=1) -> dict:
+def place(
+    conn,
+    bridge: BridgeClient,
+    strategy: str,
+    root: str,
+    side: str,
+    sl: float,
+    tp: float = 0,
+    volume=1,
+    trail: float = 0,
+) -> dict:
     order_id = uuid.uuid4().hex[:12]
-    store.record_order(conn, order_id, strategy, root, side, volume, sl, tp)
+    store.record_order(conn, order_id, strategy, root, side, volume, sl, tp, trail)
     try:
         pos = bridge.order(order_id, root, side, volume, sl, tp)
     except OrderError as e:

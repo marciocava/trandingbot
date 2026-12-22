@@ -500,6 +500,40 @@
         }
       },
       "timeFrom": "2y"
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Rompimento com volume: por que entrou ou não",
+      "description": "Uma linha por candle de 5 min que rompeu o topo ou o fundo dos 20 anteriores.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "trbot-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "trbot-db"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT ts AS \"Quando\", root AS \"Ativo\",\n  CASE side WHEN 'buy' THEN 'compra' ELSE 'venda' END AS \"Lado\",\n  CASE WHEN accepted THEN 'entrou' ELSE 'não entrou' END AS \"Decisão\", reason AS \"Motivo\",\n  round(volume_ratio::numeric, 2) AS \"Volume / média\", macro AS \"Mercados de fora\"\nFROM bot_decisions ORDER BY ts DESC LIMIT 100"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
     }
   ]
 }
