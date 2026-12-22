@@ -52,5 +52,9 @@ class BridgeClient:
         body = {"id": order_id, "root": root, "side": side, "volume": volume, "sl": sl, "tp": tp}
         return self._call("POST", "/order", json=body)["position"]
 
+    def move_stop(self, ticket: int, sl: float) -> dict:
+        """Aproxima o stop da posição (preço). A ponte nunca afasta; se o preço já passou, fecha."""
+        return self._call("POST", "/stop", json={"ticket": ticket, "sl": sl})
+
     def close(self, root: str | None = None) -> list[int]:
         return self._call("POST", "/close", json={"root": root} if root else {})["closed"]

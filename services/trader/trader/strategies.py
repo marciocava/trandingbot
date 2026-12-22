@@ -4,11 +4,12 @@ backtest e ao vivo. GRID lista as poucas variações que a pesquisa pode compara
 
 import itertools
 import statistics
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import time
 
-from .market import Bar, Market, Series
+from .market import BRT, Bar, Market, Series
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,8 @@ FLAT_AT = time(17, 45)  # nada passa a noite aberto
 class Signal:
     side: str  # buy, sell
     sl: float  # pontos
-    tp: float
+    tp: float  # 0: sem alvo
+    trail: float = 0.0  # distância do stop móvel em pontos; 0: stop fixo
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class Params:
     reward: float  # alvo, em múltiplos do stop
     threshold: float = 0.0  # força mínima do movimento
     trend: bool = False  # exige Nasdaq/S&P/DXY (1 h) na mesma direção
+    volume: float = 0.0  # volume mínimo do candle, em múltiplos da média
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -188,6 +191,130 @@ def day_trend(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
     return _signal(m.root, move > 0, unit, p)
 
 
+# ---------------- rompimento de topo e fundo com volume ----------------
+
+CHANNEL = 20  # candles fechados que formam o canal e a média de volume
+ATR_BARS = 14
+BREAK_MARGIN = {"WIN": 20.0, "WDO": 1.5}  # folga além do topo ou do fundo, em pontos
+STRONG_BODY = 0.6  # candle de força: corpo de pelo menos 60% da amplitude
+WINDOWS = ((time(9, 15), time(11, 45)), (time(14), time(16, 30)))  # fechamento do candle
+DIVERGENT_VOLUME = 2.0  # com Nasdaq ou DXY contra, o rompimento precisa deste volume
+MACRO_MIN = 0.5  # movimento de 1 h menor que meio desvio-padrão conta como neutro
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """O que o robô decidiu diante de um rompimento, e por quê."""
+
+    side: str
+    reason: str
+    volume_ratio: float | None  # volume do candle / média dos 20 anteriores
+    macro: str
+    signal: Signal | None = None
+
+
+def _previous(m: Market, day: list[Bar], i: int, n: int) -> list[Bar] | None:
+    """Os n candles fechados antes de i, buscando nos pregões anteriores se preciso."""
+    out = day[max(0, i - n) : i]
+    k = bisect_left(m.days, day[0].ts, key=lambda d: d[0].ts)
+    while len(out) < n and k > 0:
+        k -= 1
+        out = m.days[k][-(n - len(out)) :] + out
+    return out if len(out) == n else None
+
+
+def _channel(m: Market, day: list[Bar], i: int) -> tuple[float, float, float, float] | None:
+    """(topo, fundo, volume médio, ATR) dos candles anteriores a i."""
+    prev = _previous(m, day, i, CHANNEL)
+    if prev is None:
+        return None
+    pairs = list(zip(prev, prev[1:], strict=False))[-ATR_BARS:]
+    ranges = [max(b.high, a.close) - min(b.low, a.close) for a, b in pairs]
+    return (
+        max(b.high for b in prev),
+        min(b.low for b in prev),
+        statistics.fmean(b.volume for b in prev),
+        statistics.fmean(ranges),
+    )
+
+
+def _macro(m: Market, day: list[Bar], i: int) -> dict[str, float | None]:
+    """Movimento da última hora lá fora, em desvios-padrão. None: sem dado, conta como neutro."""
+    end = day[i].end
+    return {
+        "Nasdaq": _outside(m.external_h1, {"NQ=F": 1}, end, 1),
+        "DXY": _outside(m.external_h1, {"DX-Y.NYB": 1}, end, 1),
+        "Bitcoin": _outside(m.external, {"BTCUSDT": 1}, end, 12),
+    }
+
+
+def _macro_view(root: str, up: bool, scores: dict[str, float | None]) -> dict[str, str]:
+    view = {}
+    for name, score in scores.items():
+        if score is None:
+            view[name] = "sem dado"
+            continue
+        # Nasdaq e Bitcoin em alta favorecem compra de WIN e venda de WDO; o DXY, o contrário.
+        favor = score * (-1 if name == "DXY" else 1) * (1 if root == "WIN" else -1) * (1 if up else -1)
+        view[name] = "neutro" if abs(score) < MACRO_MIN else "a favor" if favor > 0 else "contra"
+    return view
+
+
+def explain_volume_breakout(m: Market, day: list[Bar], i: int, p: Params) -> Verdict | None:
+    """None se o candle não rompeu o canal; senão a decisão com o motivo exato."""
+    channel = _memo(m, "channel", day[i], lambda: _channel(m, day, i))
+    if channel is None:
+        return None
+    top, bottom, avg_volume, atr = channel
+    bar, margin = day[i], BREAK_MARGIN[m.root]
+    body, size = bar.close - bar.open, bar.high - bar.low
+    strong = size > 0 and abs(body) >= STRONG_BODY * size
+    up = bar.close > top + margin or (bar.close > top and strong and body > 0)
+    if not up and not (bar.close < bottom - margin or (bar.close < bottom and strong and body < 0)):
+        return None
+    ratio = bar.volume / avg_volume if avg_volume > 0 else None
+    view = _macro_view(m.root, up, _memo(m, "macro", bar, lambda: _macro(m, day, i)))
+    against = [name for name in ("Nasdaq", "DXY") if view[name] == "contra"]
+    minimum = max(p.volume, DIVERGENT_VOLUME) if against else p.volume
+
+    def verdict(reason: str, signal: Signal | None = None) -> Verdict:
+        macro = ", ".join(f"{k} {v}" for k, v in view.items())
+        return Verdict("buy" if up else "sell", reason, ratio, macro, signal)
+
+    closed_at = bar.end.astimezone(BRT).time()
+    if not any(a <= closed_at <= b for a, b in WINDOWS):
+        return verdict("horário bloqueado")
+    if m.near_event(bar.end):
+        return verdict("evento de alto impacto")
+    if ratio is None:
+        return verdict("sem dado de volume")
+    if ratio < p.volume:
+        return verdict(f"volume baixo (mínimo {p.volume:g}x)")
+    if ratio < minimum:
+        return verdict(f"{' e '.join(against)} contra: exige volume de {minimum:g}x")
+    # stop=0: do outro lado do candle de rompimento; senão, múltiplo do ATR
+    unit = p.stop * atr if p.stop else (bar.close - bar.low if up else bar.high - bar.close)
+    spec = SPECS[m.root]
+    sl = min(max(unit, spec.min_stop), spec.max_stop)
+    return verdict("entrada", Signal("buy" if up else "sell", sl, p.reward * sl, trail=sl))
+
+
+def volume_breakout(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
+    """Fecha além do topo ou fundo de 20 candles com volume. Stop móvel, sem alvo fixo."""
+    v = explain_volume_breakout(m, day, i, p)
+    return v.signal if v else None
+
+
+def trailing_offset(side: str, trail: float, bars: list[Bar]) -> float | None:
+    """Onde o stop móvel deve ficar, em pontos a favor da entrada (0 = no preço de entrada).
+    `bars` são os candles fechados desde a entrada. None até o ganho chegar ao risco (1:1)."""
+    if not bars or trail <= 0:
+        return None
+    base = bars[0].open
+    best = max(b.high for b in bars) - base if side == "buy" else base - min(b.low for b in bars)
+    return best - trail if best >= trail else None
+
+
 STRATEGIES: dict[str, Callable[[Market, list[Bar], int, Params], Signal | None]] = {
     "rompimento": opening_breakout,
     "falso_rompimento": false_breakout,
@@ -195,6 +322,13 @@ STRATEGIES: dict[str, Callable[[Market, list[Bar], int, Params], Signal | None]]
     "mercados_fora_1h": outside_markets_1h,
     "bitcoin": bitcoin,
     "tendencia_dia": day_trend,
+    "rompimento_volume": volume_breakout,
+}
+
+# Estratégias que registram cada decisão (tabela bot_decisions). Cuidam do próprio
+# horário e da agenda, para poder dizer que foi esse o motivo da recusa.
+EXPLAINED: dict[str, Callable[[Market, list[Bar], int, Params], Verdict | None]] = {
+    "rompimento_volume": explain_volume_breakout,
 }
 
 
@@ -202,7 +336,8 @@ def _grid(**options) -> list[Params]:
     return [Params(**dict(zip(options, v, strict=True))) for v in itertools.product(*options.values())]
 
 
-# Ao mudar uma regra ou esta lista, aumente GRID_VERSION: a pesquisa roda de novo.
+# Ao mudar uma regra ou as variações de uma estratégia que já existe, aumente GRID_VERSION:
+# a pesquisa roda de novo. Estratégia nova é pesquisada sozinha na primeira vez.
 GRID_VERSION = 1
 GRID: dict[str, list[Params]] = {
     "rompimento": _grid(stop=[0.5, 1.0], reward=[1.0, 2.0, 3.0], trend=[False, True]),
@@ -211,11 +346,14 @@ GRID: dict[str, list[Params]] = {
     "mercados_fora_1h": _grid(stop=[3.0, 6.0], reward=[1.5, 3.0], threshold=[1.0, 1.5, 2.0]),
     "bitcoin": _grid(stop=[3.0, 6.0], reward=[1.5, 3.0], threshold=[1.0, 1.5, 2.0]),
     "tendencia_dia": _grid(stop=[3.0, 6.0], reward=[3.0], threshold=[3.0, 6.0]),
+    "rompimento_volume": _grid(stop=[0.0, 1.5], reward=[0.0], volume=[1.3, 1.5]),
 }
 
 
 def evaluate(name: str, p: Params, m: Market, day: list[Bar], i: int) -> Signal | None:
     """Estratégia mais os filtros comuns: horário e agenda de alto impacto."""
+    if name in EXPLAINED:
+        return STRATEGIES[name](m, day, i, p)
     local = day[i].local
     minute = local.hour * 60 + local.minute + 5
     if not FIRST_ENTRY.hour * 60 + FIRST_ENTRY.minute <= minute <= LAST_ENTRY.hour * 60 + LAST_ENTRY.minute:

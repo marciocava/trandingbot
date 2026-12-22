@@ -7,12 +7,13 @@ ou uma lista de estratégia:ativo para observar na demo, ex. "mercados_fora_1h:W
 import logging
 from datetime import UTC, datetime, timedelta
 
-from . import market, orders
+from . import market, orders, store
 from .bridge_client import BridgeClient, OrderError
-from .strategies import FLAT_AT, GRID_VERSION, SPECS, STRATEGIES, Params, evaluate
+from .strategies import EXPLAINED, FLAT_AT, GRID_VERSION, SPECS, STRATEGIES, Params, Signal, evaluate, trailing_offset
 
 log = logging.getLogger(__name__)
 
+ORDER_DONE = "ordem executada"
 MODES = ("off", "aprovadas", "todas")
 MAX_BAR_AGE = timedelta(minutes=4)  # sinal velho não vale mais
 
@@ -50,6 +51,7 @@ class Engine:
             raise ValueError("TRADER_DAILY_LOSS precisa ser maior que zero")
         self.conn, self.bridge, self.mode, self.limit = conn, bridge, mode, daily_loss_limit
         self.seen: dict[str, datetime] = {}
+        self.stop_error: str | None = None
 
     def step(self, now: datetime | None = None) -> None:
         now = now or datetime.now(UTC)
@@ -68,10 +70,47 @@ class Engine:
                 log.warning("limite de perda do dia atingido (R$ %.2f): fechando tudo", day_result)
                 self.bridge.close()
             return
+        self._trail_stops(positions)  # também pausado: posição aberta continua protegida
         if self.mode == "off" or is_paused(self.conn):
             return
         for root in SPECS:
             self._check_root(root, now, local, positions)
+
+    def _trail_stops(self, positions: list[dict]) -> None:
+        for pos in positions:
+            row = self.conn.execute(
+                "SELECT root, trail_points, ts FROM bot_orders WHERE position_id = %s AND trail_points > 0",
+                (pos.get("ticket"),),
+            ).fetchone()
+            if row is None:
+                self.conn.commit()
+                continue
+            root, trail, ts = row
+            first = ts.replace(minute=ts.minute - ts.minute % 5, second=0, microsecond=0)
+            rows = self.conn.execute(
+                "SELECT ts, open, high, low, close FROM candles WHERE source = 'mt5' AND symbol = %s"
+                " AND timeframe = 'M5' AND ts >= %s ORDER BY ts",
+                (f"{root}$", first),
+            ).fetchall()
+            self.conn.commit()
+            offset = trailing_offset(pos["side"], trail, [market.Bar(*r) for r in rows])
+            if offset is None:
+                continue
+            sign = 1 if pos["side"] == "buy" else -1
+            target = pos["price_open"] + sign * offset
+            # Tolera o arredondamento da ponte ao passo de preço (5 no WIN, 0,5 no WDO).
+            if pos["sl"] and sign * (target - pos["sl"]) < (5 if root == "WIN" else 0.5):
+                continue
+            try:
+                done = self.bridge.move_stop(pos["ticket"], target)
+                log.info(
+                    "stop móvel %s: %s", pos["symbol"], "posição fechada" if done.get("closed") else done.get("sl")
+                )
+                self.stop_error = None
+            except OrderError as e:  # o stop anterior continua valendo; tenta de novo na próxima volta
+                if str(e) != self.stop_error:
+                    log.warning("não movi o stop de %s: %s", pos["symbol"], e)
+                self.stop_error = str(e)
 
     def _day_result(self, local: datetime) -> float:
         start = local.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -102,7 +141,11 @@ class Engine:
         if last is None or self.seen.get(root) == last:
             return
         self.seen[root] = last
-        if now - (last + market.M5) > MAX_BAR_AGE or any(p["symbol"].startswith(root) for p in positions):
+        if now - (last + market.M5) > MAX_BAR_AGE:
+            return
+        busy = any(p["symbol"].startswith(root) for p in positions)
+        allowed = self._allowed(root)
+        if busy and not EXPLAINED.keys() & allowed.keys():
             return
         m = market.load(self.conn, root, now - timedelta(days=7), now)
         if not m.days:
@@ -115,16 +158,35 @@ class Engine:
             for r in self.conn.execute("SELECT strategy FROM bot_orders WHERE root = %s AND ts >= %s", (root, start))
         }
         self.conn.commit()
-        for name, params in self._allowed(root).items():
-            if name in done:
-                continue
-            sig = evaluate(name, params, m, today, len(today) - 1)
+        i = len(today) - 1
+        for name, params in allowed.items():
+            verdict = EXPLAINED[name](m, today, i, params) if name in EXPLAINED else None
+            sig = evaluate(name, params, m, today, i)
             if sig is None:
-                continue
-            log.info("sinal: %s %s %s stop=%.1f alvo=%.1f", name, sig.side, root, sig.sl, sig.tp)
-            try:
-                pos = orders.place(self.conn, self.bridge, name, root, sig.side, sig.sl, sig.tp)
-                log.info("ordem executada: %s a %s", pos["symbol"], pos["price_open"])
-            except OrderError as e:
-                log.warning("ordem não executada (%s): %s", name, e)
-            return  # uma posição por ativo
+                reason = verdict.reason if verdict else None
+            elif name in done:
+                reason = "já operou hoje"
+            elif busy:
+                reason = "já havia posição aberta no ativo"
+            else:
+                reason = self._enter(name, root, sig)
+                busy = True  # uma posição por ativo, e uma tentativa por candle
+            if verdict:
+                accepted = reason == ORDER_DONE
+                store.record_decision(self.conn, today[i].end, name, root, verdict, accepted, reason)
+                log.info("decisão: %s %s %s: %s", name, verdict.side, root, reason)
+
+    def _enter(self, name: str, root: str, sig: Signal) -> str:
+        """Envia a ordem e devolve o desfecho em texto."""
+        log.info("sinal: %s %s %s stop=%.1f alvo=%.1f", name, sig.side, root, sig.sl, sig.tp)
+        try:
+            # Sem alvo fixo, a saída depende do stop móvel: não entra se a ponte não sabe movê-lo.
+            if sig.trail and not self.bridge.health().get("move_stop"):
+                log.warning("%s não entrou: ponte sem stop móvel; rode o update.ps1 na VPS Windows", name)
+                return "ponte desatualizada: rode o update.ps1"
+            pos = orders.place(self.conn, self.bridge, name, root, sig.side, sig.sl, sig.tp, trail=sig.trail)
+            log.info("ordem executada: %s a %s", pos["symbol"], pos["price_open"])
+            return ORDER_DONE
+        except OrderError as e:
+            log.warning("ordem não executada (%s): %s", name, e)
+            return f"ordem não executada: {e}"

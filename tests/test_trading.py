@@ -226,6 +226,34 @@ def test_missing_stop_is_added_or_position_closed(client, mt5):
     assert mt5.pos == []
 
 
+def test_move_stop_only_tightens(client, mt5):
+    p = buy(client)
+    sent = len(mt5.sent)
+    assert client.move_stop(p["ticket"], 129400) == {"closed": False, "sl": 129505.0}  # mais longe: ignora
+    assert len(mt5.sent) == sent
+    assert client.move_stop(p["ticket"], 129902) == {"closed": False, "sl": 129900.0}
+    assert mt5.pos[0].sl == 129900.0
+    mt5.trade_mode = 2
+    with pytest.raises(bridge.BridgeError, match="não é demo"):
+        client.move_stop(p["ticket"], 129950)
+    mt5.trade_mode = 0
+    assert client.move_stop(p["ticket"], 130100)["closed"]  # o preço já passou do novo stop
+    assert mt5.pos == []
+    with pytest.raises(bridge.BridgeError, match="não encontrada"):
+        client.move_stop(p["ticket"], 130100)
+
+
+def test_move_stop_over_http(serve):
+    b = BridgeClient(serve(bridge.FakeClient()), "tok")
+    assert b.health()["move_stop"]
+    pos = b.order("a", "WIN", "buy", 1, 100)
+    b.move_stop(pos["ticket"], 130000)
+    assert b.positions()[0]["sl"] == 130000
+    for ticket, sl in ((None, 1), (pos["ticket"], 0), (pos["ticket"], "x"), (True, 1)):
+        with pytest.raises(OrderError, match="inválido"):
+            b.move_stop(ticket, sl)
+
+
 @pytest.fixture
 def serve():
     servers = []

@@ -12,6 +12,7 @@ Ordens (só com token, e SÓ EM CONTA DEMO: a trava está no código, não em co
   GET  /deals?start=<ISO UTC>&end=<ISO UTC>   negócios do robô
   POST /order  {"id", "root": "WIN"|"WDO", "side": "buy"|"sell", "volume", "sl", "tp"}
                ordem a mercado; sl (obrigatório) e tp são distâncias em pontos
+  POST /stop   {"ticket", "sl"}       aproxima o stop (preço) de uma posição do robô; nunca afasta
   POST /close  {"root": "WIN"}        fecha as posições do robô no ativo (sem root: todas)
 
 Variáveis de ambiente:
@@ -240,6 +241,7 @@ class Mt5Client:
                 "python_api_blocked": bool(getattr(term, "tradeapi_disabled", False)),
                 "balance": getattr(acc, "balance", None),
                 "equity": getattr(acc, "equity", None),
+                "move_stop": True,  # esta versão tem a rota /stop
             }
         finally:
             self.lock.release()
@@ -486,6 +488,41 @@ class Mt5Client:
         self._close_position(pos)
         raise BridgeError(502, "a corretora não aceitou o stop; fechei a posição por segurança")
 
+    def move_stop(self, ticket: int, sl: float) -> dict:
+        """Aproxima o stop. Se o preço já passou do novo stop, fecha a posição."""
+        mt5 = self.mt5
+        with self._locked():
+            self._require_demo()
+            found = [p for p in self._robot_positions() if p.ticket == ticket]
+            if not found:
+                raise BridgeError(404, f"posição {ticket} do robô não encontrada")
+            pos = found[0]
+            sign = 1 if pos.type == mt5.POSITION_TYPE_BUY else -1
+            step = mt5.symbol_info(pos.symbol).trade_tick_size or (5.0 if pos.symbol.startswith("WIN") else 0.5)
+            sl = round(sl / step) * step
+            if pos.sl and sign * (sl - pos.sl) <= 0:
+                return {"closed": False, "sl": pos.sl}
+            tick = self._tick(pos.symbol)
+            if sign * ((tick.bid if sign > 0 else tick.ask) - sl) <= 0:
+                self._close_position(pos)
+                return {"closed": True, "sl": sl}
+            res = mt5.order_send(
+                {
+                    "action": mt5.TRADE_ACTION_SLTP,
+                    "symbol": pos.symbol,
+                    "position": pos.ticket,
+                    "sl": sl,
+                    "tp": pos.tp,
+                    "magic": MAGIC,
+                }
+            )
+            if res is None:
+                raise BridgeError(502, f"sem resposta ao mover o stop ({mt5.last_error()})")
+            if res.retcode not in (RET_PLACED, RET_DONE):
+                raise self._retcode_error(res)
+            log.info("stop movido: %s ticket=%s sl=%s", pos.symbol, pos.ticket, sl)
+            return {"closed": False, "sl": sl}
+
     def _close_position(self, pos) -> None:
         mt5 = self.mt5
         tick = self._tick(pos.symbol)
@@ -545,6 +582,7 @@ class FakeClient:
             "python_api_blocked": False,
             "balance": 100000.0,
             "equity": 100000.0,
+            "move_stop": True,
         }
 
     def positions(self) -> list[dict]:
@@ -588,6 +626,13 @@ class FakeClient:
         self._positions.append(pos)
         self._deal(pos, side, "in", 0.0)
         return pos
+
+    def move_stop(self, ticket: int, sl: float) -> dict:
+        for p in self._positions:
+            if p["ticket"] == ticket:
+                p["sl"] = sl
+                return {"closed": False, "sl": sl}
+        raise BridgeError(404, f"posição {ticket} do robô não encontrada")
 
     def close(self, root: str | None) -> list[int]:
         gone = [p for p in self._positions if root is None or p["symbol"].startswith(root)]
@@ -644,6 +689,15 @@ def parse_order(body: dict, max_volume: float) -> dict:
     return {"order_id": order_id, "root": root, "side": side, "volume": volume, "sl": sl, "tp": tp}
 
 
+def parse_stop(body: dict) -> dict:
+    ticket, sl = body.get("ticket"), body.get("sl")
+    if type(ticket) is not int:
+        raise BridgeError(400, "ticket inválido")
+    if type(sl) not in (int, float) or not (math.isfinite(sl) and sl > 0):
+        raise BridgeError(400, "sl (preço do stop) inválido")
+    return {"ticket": ticket, "sl": float(sl)}
+
+
 def make_handler(client, token: str | None):
     max_volume = float(os.environ.get("BRIDGE_MAX_VOLUME", "1"))
 
@@ -675,6 +729,8 @@ def make_handler(client, token: str | None):
                     raise BridgeError(400, "JSON inválido")
                 if self.path == "/order":
                     return self._send(200, {"position": client.open_market(**parse_order(body, max_volume))})
+                if self.path == "/stop":
+                    return self._send(200, client.move_stop(**parse_stop(body)))
                 if self.path == "/close":
                     root = body.get("root")
                     if root is not None and root not in CONTRACT_RE:

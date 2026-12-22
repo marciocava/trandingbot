@@ -24,6 +24,7 @@ class Bar:
     high: float
     low: float
     close: float
+    volume: float = 0.0  # contratos negociados
 
     @property
     def end(self) -> datetime:
@@ -79,7 +80,7 @@ def split_days(bars: list[Bar]) -> list[list[Bar]]:
 def load(conn: psycopg.Connection, root: str, start: datetime, end: datetime | None = None) -> Market:
     end = end or datetime.now(UTC)
     rows = conn.execute(
-        "SELECT ts, open, high, low, close FROM candles WHERE source = 'mt5' AND symbol = %s"
+        "SELECT ts, open, high, low, close, volume FROM candles WHERE source = 'mt5' AND symbol = %s"
         " AND timeframe = 'M5' AND ts >= %s AND ts < %s ORDER BY ts",
         (f"{root}$", start, end),
     ).fetchall()
