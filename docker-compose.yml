@@ -69,6 +69,7 @@ services:
 
   # Robô na conta demo. TRADER_AUTO: off (padrão), aprovadas (só estratégias que
   # passaram no backtest), todas, ou uma lista para observar, ex. mercados_fora_1h:WDO. TRADER_DAILY_LOSS: perda máxima do dia em R$.
+  # TRADER_REGRAS_M5: filtro de tendência e stop móvel em todas as estratégias (true ou false).
   trader:
     build:
       context: .
@@ -84,6 +85,7 @@ services:
       MT5_BRIDGE_TOKEN: ${MT5_BRIDGE_TOKEN:-}
       TRADER_AUTO: ${TRADER_AUTO:-off}
       TRADER_DAILY_LOSS: ${TRADER_DAILY_LOSS:-300}
+      TRADER_REGRAS_M5: ${TRADER_REGRAS_M5:-true}
     deploy:
       resources:
         limits:

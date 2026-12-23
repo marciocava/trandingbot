@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
@@ -79,12 +80,16 @@ def test_signals_never_use_the_future():
         day = bars(walk(90, 130000.0), volumes=[rnd.uniform(500, 3000) for _ in range(90)])
         ext = {s: Series(M5, ts, walk(250, 100.0)) for s in ("BTCUSDT", "NQ=F", "ES=F")}
         h1 = {s: Series(3 * M5, hours, walk(120, 100.0), H1) for s in ("NQ=F", "ES=F", "DX-Y.NYB")}
+        # de manhã, a tendência do M5 depende dos candles de ontem
+        before = [replace(b, ts=b.ts - timedelta(days=1)) for b in bars(walk(90, 130000.0))]
         full = mk(day, ext)
         full.external_h1 = h1
+        full.days.insert(0, before)
         for i in range(6, 90):
             now = day[i].end
             past = mk(day[: i + 1], {s: seen(v, now) for s, v in ext.items()})
             past.external_h1 = {s: seen(v, now) for s, v in h1.items()}
+            past.days.insert(0, before)
             for name, options in GRID.items():
                 for params in (options[0], options[-1]):
                     a = evaluate(name, params, full, day, i)

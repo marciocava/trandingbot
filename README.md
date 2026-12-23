@@ -184,6 +184,18 @@ escolhida pela pesquisa, mas com o alvo ajustado. A `rompimento_volume` não tem
 - `bitcoin_15m`, `mercados_fora_1h_15m` e `rompimento_volume_15m`: decidem só quando um candle de 15 min fecha
   (montado com os M5). Stop, alvo e stop móvel continuam nos candles de 5 min. A variação é escolhida à parte.
 
+## Regras do M5: filtro de tendência e stop móvel
+
+Valem para todas as estratégias do robô. `TRADER_REGRAS_M5=false` desliga.
+
+- **Tendência:** médias exponenciais de 21 e 50 dos últimos 100 candles M5 fechados. Alta: fechamento e média de 21
+  acima da de 50, só compra. Baixa: o inverso, só venda. Fora disso, não abre posição.
+- **Stop móvel:** com 300 pontos de ganho no WIN (6 no WDO), o stop passa a seguir o preço a 250 pontos (4 no WDO),
+  a cada volta do robô (cerca de 10 s). Nunca recua nem fica pior que a entrada. Vale para toda posição aberta.
+- O stop inicial e o alvo continuam os da estratégia. Na `rompimento_volume`, substitui o stop móvel próprio.
+- No backtest, cada estratégia tem uma versão `_ema` com estas regras. O caminho do preço dentro do candle é suposto,
+  então o resultado do stop móvel é aproximado.
+
 ## Usar uma versão
 
 Troque o nome em `TRADER_AUTO`: `bitcoin_sr:WIN` no lugar de `bitcoin:WIN`. Duas versões da mesma estratégia

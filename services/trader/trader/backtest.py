@@ -29,7 +29,8 @@ from .strategies import (
     Signal,
     base_name,
     evaluate,
-    same_params,
+    rules_offset,
+    same_params_as,
     trailing_offset,
 )
 
@@ -76,7 +77,18 @@ def simulate(root: str, day: list[Bar], i: int, sig: Signal) -> Trade | None:
         if sig.tp and sign * (best - target) >= 0:
             exit_, reason, last = target, "alvo", b
             break
-        # O stop móvel só anda com o candle fechado, como o robô faz ao vivo.
+        if sig.trigger:
+            # O stop das regras segue o preço dentro do candle. Sem os negócios, supõe o caminho
+            # usual: candle a favor vai primeiro contra e depois a favor; candle contra, o inverso.
+            offset = rules_offset(root, sign * (best - entry))
+            if offset is not None and offset > sign * (stop - entry):
+                stop, stop_reason = entry + sign * offset, "stop móvel"
+                after = b.close if sign * (b.close - b.open) >= 0 else worst
+                if sign * (after - stop) <= 0:
+                    exit_, reason, last = stop, stop_reason, b
+                    break
+            continue
+        # O stop móvel da estratégia só anda com o candle fechado, como o robô faz ao vivo.
         offset = trailing_offset(sig.side, sig.trail, rest[: k + 1]) if sig.trail else None
         if offset is not None and offset > sign * (stop - entry):
             stop, stop_reason = entry + sign * offset, "stop móvel"
@@ -187,7 +199,7 @@ def run_all(conn, now: datetime | None = None, days: int = 1095, research: bool 
         m = market.load(conn, root, now - timedelta(days=days), today)
         chosen: dict[str, Params] = {}
         for name in sorted(GRID, key=lambda n: (list(GRID).index(base_name(n)), n)):
-            fixed = chosen[base_name(name)] if same_params(name) else None
+            fixed = chosen.get(same_params_as(name))
             saved = None if research else _saved_choice(conn, name, root)
             if saved and fixed and saved[0] != fixed:
                 saved = None
