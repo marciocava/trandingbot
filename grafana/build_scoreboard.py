@@ -130,7 +130,7 @@ def build() -> dict:
             '  recent_trades AS "Operações na prova", recent_result AS "Resultado na prova",\n'
             '  max_drawdown AS "Pior queda",\n'
             '  first_day AS "De", last_day AS "Até"\n'
-            "FROM bot_backtests WHERE strategy !~ '_(sr|movel|15m)$' ORDER BY root, strategy",
+            "FROM bot_backtests WHERE strategy !~ '_(sr|movel|15m|ema)$' ORDER BY root, strategy",
             "As variações são escolhidas só com dados até junho de 2026. A prova usa de julho de 2026 em diante, "
             "que não participou da escolha. Só é aprovada quem vai bem nos dois. Custos estimados já descontados.",
             overrides=money("Resultado", "Resultado na prova", "Pior queda"),
@@ -145,7 +145,7 @@ def build() -> dict:
             "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n"
             "  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\n"
             "FROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n"
-            "  AND strategy !~ '_(sr|movel|15m)$' ORDER BY 1",
+            "  AND strategy !~ '_(sr|movel|15m|ema)$' ORDER BY 1",
             "Simulação. Resultado passado não garante resultado futuro.",
             fmt="time_series",
             defaults=line,
@@ -168,8 +168,10 @@ def build() -> dict:
             '  a.max_drawdown AS "Pior queda original", b.max_drawdown AS "Pior queda versão",\n'
             '  b.status AS "Situação versão"\n'
             "FROM bot_backtests a JOIN bot_backtests b ON b.root = a.root\n"
-            "  AND b.strategy IN (a.strategy || '_sr', a.strategy || '_movel', a.strategy || '_15m')\n"
+            "  AND b.strategy IN (a.strategy || '_sr', a.strategy || '_movel', a.strategy || '_15m',\n"
+            "    a.strategy || '_ema')\n"
             "ORDER BY a.root, b.strategy",
+            "_ema: com o filtro de tendência e o stop móvel do M5 (comparada com o mesmo nome sem _ema). "
             "_movel: mesma entrada e alvo, com stop móvel. _15m: decide no candle de 15 min. "
             "_sr: alvo antes do suporte ou da resistência do H1. Quanto mais versões testadas, maior a chance de "
             "uma parecer boa por sorte.",
@@ -197,7 +199,8 @@ def build() -> dict:
             '  round(volume_ratio::numeric, 2) AS "Volume / média", macro AS "Detalhes"\n'
             "FROM bot_decisions ORDER BY ts DESC LIMIT 100",
             "Rompimento com volume: uma linha por candle que rompeu o topo ou o fundo dos 20 anteriores. "
-            "Estratégias _sr: uma linha por sinal, com o suporte ou a resistência que mexeu no alvo.",
+            "Estratégias _sr: uma linha por sinal, com o suporte ou a resistência que mexeu no alvo. "
+            "Demais: só as entradas barradas pela tendência do M5.",
         )
     )
     return {

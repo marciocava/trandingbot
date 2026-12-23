@@ -394,7 +394,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  status AS \"Situação\", trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_trades AS \"Operações na prova\", recent_result AS \"Resultado na prova\",\n  max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests WHERE strategy !~ '_(sr|movel|15m)$' ORDER BY root, strategy"
+          "rawSql": "SELECT strategy AS \"Estratégia\", root AS \"Ativo\",\n  status AS \"Situação\", trades AS \"Operações\",\n  round(100.0 * wins / nullif(trades, 0)) AS \"Acerto %\", result AS \"Resultado\",\n  recent_trades AS \"Operações na prova\", recent_result AS \"Resultado na prova\",\n  max_drawdown AS \"Pior queda\",\n  first_day AS \"De\", last_day AS \"Até\"\nFROM bot_backtests WHERE strategy !~ '_(sr|movel|15m|ema)$' ORDER BY root, strategy"
         }
       ],
       "fieldConfig": {
@@ -477,7 +477,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n  AND strategy !~ '_(sr|movel|15m)$' ORDER BY 1"
+          "rawSql": "SELECT exit_ts AS time, strategy || ' ' || root AS metric,\n  sum(result) OVER (PARTITION BY strategy, root ORDER BY entry_ts) AS value\nFROM bot_backtest_trades WHERE exit_ts > now() - INTERVAL '2 years'\n  AND strategy !~ '_(sr|movel|15m|ema)$' ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -505,7 +505,7 @@
       "id": 10,
       "type": "table",
       "title": "Backtest: vale mudar a estratégia? (original x versões)",
-      "description": "_movel: mesma entrada e alvo, com stop móvel. _15m: decide no candle de 15 min. _sr: alvo antes do suporte ou da resistência do H1. Quanto mais versões testadas, maior a chance de uma parecer boa por sorte.",
+      "description": "_ema: com o filtro de tendência e o stop móvel do M5 (comparada com o mesmo nome sem _ema). _movel: mesma entrada e alvo, com stop móvel. _15m: decide no candle de 15 min. _sr: alvo antes do suporte ou da resistência do H1. Quanto mais versões testadas, maior a chance de uma parecer boa por sorte.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "trbot-db"
@@ -526,7 +526,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT b.strategy AS \"Versão\", a.root AS \"Ativo\",\n  a.trades AS \"Operações original\", b.trades AS \"Operações versão\",\n  a.result AS \"Resultado original\", b.result AS \"Resultado versão\",\n  a.recent_result AS \"Prova original\", b.recent_result AS \"Prova versão\",\n  a.max_drawdown AS \"Pior queda original\", b.max_drawdown AS \"Pior queda versão\",\n  b.status AS \"Situação versão\"\nFROM bot_backtests a JOIN bot_backtests b ON b.root = a.root\n  AND b.strategy IN (a.strategy || '_sr', a.strategy || '_movel', a.strategy || '_15m')\nORDER BY a.root, b.strategy"
+          "rawSql": "SELECT b.strategy AS \"Versão\", a.root AS \"Ativo\",\n  a.trades AS \"Operações original\", b.trades AS \"Operações versão\",\n  a.result AS \"Resultado original\", b.result AS \"Resultado versão\",\n  a.recent_result AS \"Prova original\", b.recent_result AS \"Prova versão\",\n  a.max_drawdown AS \"Pior queda original\", b.max_drawdown AS \"Pior queda versão\",\n  b.status AS \"Situação versão\"\nFROM bot_backtests a JOIN bot_backtests b ON b.root = a.root\n  AND b.strategy IN (a.strategy || '_sr', a.strategy || '_movel', a.strategy || '_15m',\n    a.strategy || '_ema')\nORDER BY a.root, b.strategy"
         }
       ],
       "fieldConfig": {
@@ -636,7 +636,7 @@
       "id": 11,
       "type": "table",
       "title": "Por que o robô entrou ou não",
-      "description": "Rompimento com volume: uma linha por candle que rompeu o topo ou o fundo dos 20 anteriores. Estratégias _sr: uma linha por sinal, com o suporte ou a resistência que mexeu no alvo.",
+      "description": "Rompimento com volume: uma linha por candle que rompeu o topo ou o fundo dos 20 anteriores. Estratégias _sr: uma linha por sinal, com o suporte ou a resistência que mexeu no alvo. Demais: só as entradas barradas pela tendência do M5.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "trbot-db"

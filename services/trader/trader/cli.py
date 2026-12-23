@@ -37,8 +37,13 @@ def run(settings, bridge: BridgeClient | None, stop: threading.Event, every: flo
         log.warning("MT5_BRIDGE_URL vazio: trader ocioso")
         stop.wait()
         return
-    engine = Engine(conn, bridge, settings.trader_auto, settings.trader_daily_loss)
-    log.info("trader no ar, só conta demo: modo=%s, perda máxima do dia=R$ %.2f", engine.mode, engine.limit)
+    engine = Engine(conn, bridge, settings.trader_auto, settings.trader_daily_loss, settings.trader_regras_m5)
+    log.info(
+        "trader no ar, só conta demo: modo=%s, perda máxima do dia=R$ %.2f, regras do M5 (tendência e stop móvel)=%s",
+        engine.mode,
+        engine.limit,
+        "ligadas" if engine.m5_rules else "desligadas",
+    )
     last_error = backtest_day = None
     while not stop.is_set():
         local = datetime.now(UTC).astimezone(market.BRT)

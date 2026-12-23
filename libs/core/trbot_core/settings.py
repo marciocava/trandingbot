@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Robô automático na demo: off, aprovadas (no backtest) ou todas
     trader_auto: str = "off"
     trader_daily_loss: float = 300.0
+    # Filtro de tendência (médias de 21 e 50 no M5) e stop móvel em todas as posições: true ou false
+    trader_regras_m5: bool = True
     binance_base_url: str = "https://api.binance.com"
 
     @property

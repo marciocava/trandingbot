@@ -2,7 +2,10 @@
 estratégias e envia no máximo uma ordem por estratégia, ativo e dia.
 
 Modos (TRADER_AUTO): off (padrão), aprovadas (só as que passaram no backtest), todas,
-ou uma lista de estratégia:ativo para observar na demo, ex. "mercados_fora_1h:WDO"."""
+ou uma lista de estratégia:ativo para observar na demo, ex. "mercados_fora_1h:WDO".
+
+Com TRADER_REGRAS_M5 ligado, valem para todas as estratégias o filtro de tendência das
+médias de 21 e 50 no M5 e o stop móvel de distância fixa, seguido a cada volta."""
 
 import logging
 from datetime import UTC, datetime, timedelta
@@ -13,13 +16,17 @@ from .strategies import (
     EXPLAINED,
     FLAT_AT,
     GRID_VERSION,
+    RULES,
     SPECS,
     SR,
     STRATEGIES,
     Params,
     Signal,
+    Verdict,
+    apply_rules,
     base_name,
     evaluate,
+    rules_offset,
     trailing_offset,
 )
 
@@ -61,11 +68,13 @@ def parse_mode(mode: str) -> set[tuple[str, str]] | None:
 
 
 class Engine:
-    def __init__(self, conn, bridge: BridgeClient, mode: str, daily_loss_limit: float):
+    def __init__(self, conn, bridge: BridgeClient, mode: str, daily_loss_limit: float, m5_rules: bool = False):
         self.only = parse_mode(mode)
         if daily_loss_limit <= 0:
             raise ValueError("TRADER_DAILY_LOSS precisa ser maior que zero")
         self.conn, self.bridge, self.mode, self.limit = conn, bridge, mode, daily_loss_limit
+        self.m5_rules = m5_rules
+        self.blocked: dict[tuple[str, str], tuple] = {}  # última recusa por tendência já registrada
         self.seen: dict[str, datetime] = {}
         self.stop_error: str | None = None
 
@@ -94,6 +103,9 @@ class Engine:
 
     def _trail_stops(self, positions: list[dict]) -> None:
         for pos in positions:
+            if self.m5_rules:
+                self._trail_by_rules(pos)
+                continue
             row = self.conn.execute(
                 "SELECT root, trail_points, ts FROM bot_orders WHERE position_id = %s AND trail_points > 0",
                 (pos.get("ticket"),),
@@ -117,16 +129,30 @@ class Engine:
             # Tolera o arredondamento da ponte ao passo de preço (5 no WIN, 0,5 no WDO).
             if pos["sl"] and sign * (target - pos["sl"]) < (5 if root == "WIN" else 0.5):
                 continue
-            try:
-                done = self.bridge.move_stop(pos["ticket"], target)
-                log.info(
-                    "stop móvel %s: %s", pos["symbol"], "posição fechada" if done.get("closed") else done.get("sl")
-                )
-                self.stop_error = None
-            except OrderError as e:  # o stop anterior continua valendo; tenta de novo na próxima volta
-                if str(e) != self.stop_error:
-                    log.warning("não movi o stop de %s: %s", pos["symbol"], e)
-                self.stop_error = str(e)
+            self._move_stop(pos, target)
+
+    def _trail_by_rules(self, pos: dict) -> None:
+        """Vale para toda posição do robô, inclusive as abertas antes de ligar as regras."""
+        root, price = pos["symbol"][:3], pos.get("price_current")
+        if root not in SPECS or not price:
+            return
+        sign = 1 if pos["side"] == "buy" else -1
+        offset = rules_offset(root, sign * (price - pos["price_open"]))
+        if offset is None:
+            return
+        target = pos["price_open"] + sign * offset
+        if not pos["sl"] or sign * (target - pos["sl"]) >= (5 if root == "WIN" else 0.5):
+            self._move_stop(pos, target)
+
+    def _move_stop(self, pos: dict, target: float) -> None:
+        try:
+            done = self.bridge.move_stop(pos["ticket"], target)
+            log.info("stop móvel %s: %s", pos["symbol"], "posição fechada" if done.get("closed") else done.get("sl"))
+            self.stop_error = None
+        except OrderError as e:  # o stop anterior continua valendo; tenta de novo na próxima volta
+            if str(e) != self.stop_error:
+                log.warning("não movi o stop de %s: %s", pos["symbol"], e)
+            self.stop_error = str(e)
 
     def _day_result(self, local: datetime) -> float:
         start = local.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -145,7 +171,9 @@ class Engine:
         self.conn.commit()
         found = dict(rows)
         names = [s for s in STRATEGIES if s in found and (self.only is None or (s, root) in self.only)]
-        # Nos modos aprovadas e todas, uma versão (_sr, _movel, _15m) só entra se nenhuma anterior
+        if self.mode == "aprovadas" and self.m5_rules:
+            names = [s for s in names if s.endswith(RULES)]  # aprovada como vai operar, com as regras
+        # Nos modos aprovadas e todas, uma versão (_sr, _movel, _15m, _ema) só entra se nenhuma anterior
         # da mesma estratégia está liberada; a original vem primeiro.
         first = {base_name(s): s for s in reversed(names)}
         return {s: Params(**found[s]) for s in names if first[base_name(s)] == s}
@@ -187,8 +215,16 @@ class Engine:
             elif busy:
                 reason = ALREADY_OPEN
             else:
-                reason = self._enter(name, root, sig)
-                busy = True  # uma posição por ativo, e uma tentativa por candle
+                ready, reason = apply_rules(m, today, i, sig) if self.m5_rules else (sig, None)
+                if ready:
+                    reason = self._enter(name, root, ready)
+                    busy = True  # uma posição por ativo, e uma tentativa por candle
+                elif verdict is None:
+                    # O sinal pode durar vários candles: registra a recusa uma vez por motivo e dia.
+                    block = (local.date(), reason)
+                    if self.blocked.get((name, root)) != block:
+                        self.blocked[name, root] = block
+                        verdict = Verdict(sig.side, reason, None, "")
             if verdict and (not name.endswith(SR) or reason not in REPEATED):
                 accepted = reason == ORDER_DONE
                 store.record_decision(self.conn, today[i].end, name, root, verdict, accepted, reason)

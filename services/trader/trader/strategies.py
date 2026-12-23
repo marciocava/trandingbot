@@ -35,6 +35,7 @@ class Signal:
     sl: float  # pontos
     tp: float  # 0: sem alvo
     trail: float = 0.0  # distância do stop móvel em pontos; 0: stop fixo
+    trigger: float = 0.0  # ganho que liga o stop móvel, seguindo o preço; 0: ganho igual a `trail`, por candle
 
 
 @dataclass(frozen=True)
@@ -330,6 +331,7 @@ STRATEGIES: dict[str, Callable[[Market, list[Bar], int, Params], Signal | None]]
 SR = "_sr"  # bitcoin_sr é a bitcoin com este ajuste
 TRAIL = "_movel"  # mesma entrada e mesmo alvo, com stop móvel
 SLOW = "_15m"  # decide no candle de 15 minutos
+RULES = "_ema"  # com as regras do M5: filtro de tendência e stop móvel de distância fixa
 SLOW_STEP = timedelta(minutes=15)
 SR_CANDLES = 60  # candles de 1 hora, cerca de 6 pregões
 SR_BUFFER = {"WIN": 60.0, "WDO": 2.0}  # sai antes do nível, em pontos
@@ -337,16 +339,19 @@ SR_MIN_RISK = 0.8  # nível mais perto que isto vezes o stop: não entra
 
 
 def base_name(name: str) -> str:
-    """bitcoin_sr, bitcoin_movel e bitcoin_15m são versões da bitcoin."""
-    for suffix in (SR, TRAIL, SLOW):
+    """bitcoin_sr, bitcoin_movel, bitcoin_15m e bitcoin_15m_ema são versões da bitcoin."""
+    for suffix in (RULES, SR, TRAIL, SLOW):
         name = name.removesuffix(suffix)
     return name
 
 
-def same_params(name: str) -> bool:
-    """Versão que só muda a saída: usa a variação da original, para a comparação ser justa.
-    A de 15 minutos tem outra escala e passa pela própria escolha."""
-    return name.endswith((SR, TRAIL))
+def same_params_as(name: str) -> str | None:
+    """A estratégia cuja variação esta versão reaproveita, para a comparação ser justa.
+    None se ela tem a própria escolha: as originais e as de 15 minutos, que têm outra escala."""
+    for suffix in (RULES, SR, TRAIL):
+        if name.endswith(suffix):
+            return name.removesuffix(suffix)
+    return None
 
 
 def _hourly(days: list[list[Bar]]) -> tuple[list[datetime], list[tuple[float, float]]]:
@@ -455,6 +460,72 @@ def _with_slow(base: str):
     return strategy, explain
 
 
+# ---------------- regras do M5: tendência e stop móvel ----------------
+
+EMA_FAST, EMA_SLOW = 21, 50
+EMA_BARS, EMA_MIN_BARS = 100, 60  # candles M5 usados na conta, e o mínimo para haver tendência
+TRAIL_TRIGGER = {"WIN": 300.0, "WDO": 6.0}  # ganho, em pontos, que liga o stop móvel
+TRAIL_DISTANCE = {"WIN": 250.0, "WDO": 4.0}  # nunca maior que o gatilho: o stop não fica pior que a entrada
+TREND_SIDE = {"alta": "buy", "baixa": "sell", "neutra": None}
+
+
+def _ema(values: list[float], span: int) -> float:
+    k, out = 2 / (span + 1), values[0]
+    for v in values[1:]:
+        out += k * (v - out)
+    return out
+
+
+def _trend(m: Market, day: list[Bar], i: int) -> str:
+    closes = [b.close for b in day[max(0, i + 1 - EMA_BARS) : i + 1]]
+    d = bisect_left(m.days, day[0].ts, key=lambda x: x[0].ts)
+    while len(closes) < EMA_BARS and d > 0:
+        d -= 1
+        closes = [b.close for b in m.days[d][-(EMA_BARS - len(closes)) :]] + closes
+    if len(closes) < EMA_MIN_BARS:
+        return "neutra"
+    fast, slow = _ema(closes, EMA_FAST), _ema(closes, EMA_SLOW)
+    if closes[-1] > slow and fast > slow:
+        return "alta"
+    if closes[-1] < slow and fast < slow:
+        return "baixa"
+    return "neutra"
+
+
+def trend(m: Market, day: list[Bar], i: int) -> str:
+    """alta, baixa ou neutra, pelas médias de 21 e 50 dos candles M5 fechados até i."""
+    return _memo(m, "trend", day[i], lambda: _trend(m, day, i))
+
+
+def apply_rules(m: Market, day: list[Bar], i: int, sig: Signal) -> tuple[Signal | None, str]:
+    """Só compra na alta e só vende na baixa. O stop inicial e o alvo são os da estratégia; o
+    stop móvel passa a ser o das regras."""
+    now = trend(m, day, i)
+    if TREND_SIDE[now] != sig.side:
+        return None, f"tendência {now} no M5: não {'compra' if sig.side == 'buy' else 'vende'}"
+    return replace(sig, trail=TRAIL_DISTANCE[m.root], trigger=TRAIL_TRIGGER[m.root]), "entrada"
+
+
+def rules_offset(root: str, gain: float) -> float | None:
+    """Onde o stop das regras fica, em pontos a favor da entrada, com este ganho no momento."""
+    return gain - TRAIL_DISTANCE[root] if gain >= TRAIL_TRIGGER[root] else None
+
+
+def _with_rules(base: str):
+    def strategy(m: Market, day: list[Bar], i: int, p: Params) -> Signal | None:
+        sig = evaluate(base, p, m, day, i)
+        return sig and apply_rules(m, day, i, sig)[0]
+
+    def explain(m: Market, day: list[Bar], i: int, p: Params) -> Verdict | None:
+        v = EXPLAINED[base](m, day, i, p)
+        if v is None or v.signal is None:
+            return v
+        sig, reason = apply_rules(m, day, i, v.signal)
+        return replace(v, signal=sig, reason=reason)
+
+    return strategy, explain
+
+
 # Estratégias que registram cada decisão (tabela bot_decisions). Cuidam do próprio
 # horário e da agenda, para poder dizer que foi esse o motivo da recusa.
 EXPLAINED: dict[str, Callable[[Market, list[Bar], int, Params], Verdict | None]] = {
@@ -491,6 +562,12 @@ for _name in ("bitcoin", "mercados_fora_1h", "rompimento_volume"):
     GRID[_name + SLOW] = GRID[_name]
     if _name in EXPLAINED:
         EXPLAINED[_name + SLOW] = _explain
+# As _ema medem no backtest o efeito das regras do M5, que ao vivo valem para todas.
+for _name in [n for n in GRID if not n.endswith((SR, TRAIL))]:
+    STRATEGIES[_name + RULES], _explain = _with_rules(_name)
+    GRID[_name + RULES] = GRID[_name]
+    if _name in EXPLAINED:
+        EXPLAINED[_name + RULES] = _explain
 
 
 def evaluate(name: str, p: Params, m: Market, day: list[Bar], i: int) -> Signal | None:
